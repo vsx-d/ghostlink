@@ -326,6 +326,15 @@ dialog p{font-weight:400}
  body.kb #app{grid-template-areas:"header" "main" "entry";grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto}
  body.kb #conn,body.kb #tele{display:none}
 }
+#edit-code{font-size:.83em;white-space:nowrap;padding:.42em}
+.local .row{flex-wrap:wrap}
+#identity-dialog{padding:1em}
+#identity-dialog h2{padding-left:0;padding-right:0}
+#identity-input{margin:.5em 0}
+#identity-error:empty{display:none}
+#identity-error{color:var(--bright);margin:.5em 0}
+#identity-dialog .row{gap:.5em;justify-content:flex-end}
+@media(max-width:365px){#copy,#edit-code{font-size:14px}}
 </style>
 <div id="app">
 <header class="panel">
@@ -339,9 +348,9 @@ dialog p{font-weight:400}
 <h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Connection</h2>
 <form id="join">
 <div class="local"><span class="lab">Local code</span>
-<div class="row"><b id="me"></b><button type="button" id="copy" title="Copy code" aria-label="Copy local code"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button></div></div>
+<div class="row"><b id="me"></b><button type="button" id="copy" title="Copy code" aria-label="Copy local code"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button><button type="button" id="edit-code" aria-label="Change local code">Edit</button></div></div>
 <div class="remote"><label for="code">Remote code</label>
-<div class="target"><input aria-label="Remote code" id="code" placeholder="Enter code" maxlength="12" autocapitalize="off" autocomplete="off" spellcheck="false" required>
+<div class="target"><input aria-label="Remote code" id="code" placeholder="Enter code" maxlength="16" autocapitalize="off" autocomplete="off" spellcheck="false" required>
 <button id="go"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8L5 11V14L8 17M16 8L19 11V14L16 17M5 5L1 9V16L5 20M19 5L23 9V16L19 20M11 11H13V14H11Z"/></svg>Connect</button><button id="stop" type="button" hidden>Disconnect</button></div></div>
 </form>
 <div id="diag">
@@ -367,10 +376,11 @@ dialog p{font-weight:400}
 
 </section>
 </div>
+<dialog id="identity-dialog"><h2>Choose your code</h2><p>Choose 3–12 letters followed by exactly four digits, such as comet4827. Your code is stored in this browser. It does not verify your identity.</p><label for="identity-input">Local code</label><input id="identity-input" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false"><p id="identity-error" role="alert"></p><div class="row"><button type="button" id="identity-cancel">Cancel</button><button type="button" id="identity-save">Save code</button></div></dialog>
 <dialog id="guide"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8L5 11V14L8 17M16 8L19 11V14L16 17M5 5L1 9V16L5 20M19 5L23 9V16L19 20M11 11H13V14H11Z"/></svg>How to connect</h2>
 <p>Open GHOSTLINK on both devices. Share your local code privately with one person.</p>
 <p>On the second device, enter that code under Remote code and press Connect. Accept the incoming request on the first device.</p>
-<p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new code.</p>
+<p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat. Your code stays in this browser until you change it or clear site data.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
 <form method="dialog"><button>Close</button></form></dialog>
 <dialog id="request"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Incoming link</h2><p><strong id="caller"></strong> wants to chat. Accept only if you recognize this code.</p><div class="row"><button id="decline">Decline</button><button id="accept">Accept</button></div></dialog>
@@ -635,10 +645,15 @@ const $ = id => document.getElementById(id);
 const PREFIX = "vchat-", words = ["tiger","mango","river","cloud","panda","lemon","rocket","maple"];
 const random = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 const newCode = () => words[random(words.length)] + (1000+random(9000));
-let short = newCode(), peer, conn, since=0, tx=0, rx=0, timer, alertTimer, serverTimer, bus;
+const CODE_KEY = "ghostlink.local-code.v1";
+const validChosen = code => /^[a-z]{3,12}\d{4}$/.test(code);
+function readCode(){try{const c=localStorage.getItem(CODE_KEY);return c&&validChosen(c)?c:null}catch{return null}}
+function saveCode(c){try{localStorage.setItem(CODE_KEY,c);return localStorage.getItem(CODE_KEY)===c}catch{return false}}
+let short = readCode() || newCode(), peer, conn, since=0, tx=0, rx=0, timer, alertTimer, serverTimer, bus, codeTaken=false;
+if(!readCode()&&!saveCode(short))setTimeout(()=>notice("Browser storage is unavailable. Your code may change on reload."),0);
 const stamp = () => new Date().toTimeString().slice(0,8);
 const linked = () => !!conn?.open && !!conn.accepted;
-const valid = code => /^[a-z]{3,7}\d{2,4}$/.test(code);
+const valid = code => /^[a-z]{3,12}\d{2,4}$/.test(code);
 function notice(s) {
   clearTimeout(alertTimer);
   $("notice").hidden = !s;
@@ -657,9 +672,9 @@ function add(text,kind="sys") {
 function ui(){
   const online=peer?.open && !peer.disconnected;
   $("me").textContent=short;
-  $("go").hidden=!!conn;$("stop").hidden=!conn;
+  $("go").hidden=!!conn;$("go").disabled=codeTaken;$("stop").hidden=!conn;
   $("stop").textContent=conn&&!linked()?"Cancel":"Disconnect";
-  $("code").disabled=!!conn;
+  $("code").disabled=!!conn; $("edit-code").disabled=!!conn;
   $("status").textContent=linked()?"Linked":conn?"Linking":"Standby";
   document.body.classList.toggle("live",linked());
   $("ice").textContent=linked()?"Active":conn?"Linking":"Idle";
@@ -730,22 +745,41 @@ function incoming(raw){
 }
 function boot(){
   clearTimeout(serverTimer);
-  const old=peer;peer=null;old?.destroy();
+  const old=peer;peer=null;old?.destroy();codeTaken=false;
   $("srv").textContent="Starting";ui();
   if(!window.Peer){$("srv").textContent="Offline";return ui()}
   const p=peer=new Peer(PREFIX+short,{secure:true});
-  const offline=()=>{if(peer!==p)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui()};
+  const offline=()=>{if(peer!==p||codeTaken)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui()};
   serverTimer=setTimeout(()=>{if(!p.open)offline()},8500);
   p.on("open",()=>{if(peer!==p)return;clearTimeout(serverTimer);$("srv").textContent="Online";if(!conn)add("Ready. Share your code.");ui()});
   p.on("connection",incoming);
   p.on("disconnected",offline);
   p.on("error",e=>{
     if(peer!==p)return;
-    if(e.type==="unavailable-id"){short=newCode();notice("Code already taken. New code generated.");return boot()}
+    if(e.type==="unavailable-id"){
+      codeTaken=true; clearTimeout(serverTimer); $("srv").textContent="Code in use"; ui();
+      notice("This code is already online. Close the other session, retry, or choose another code.");
+      return;
+    }
     if(e.type==="peer-unavailable"){if(conn && !conn.open&&!conn.local)drop(conn,"No one is online with that code.");return}
     if(!p.open)offline();
   });
 }
+$("edit-code").onclick=()=>{
+  if(conn)return notice("Disconnect before changing your code.");
+  $("identity-input").value=short; $("identity-error").textContent="";
+  $("identity-dialog").showModal(); $("identity-input").focus();
+};
+$("identity-cancel").onclick=()=>$("identity-dialog").close();
+$("identity-save").onclick=()=>{
+  const value=$("identity-input").value.trim().toLowerCase();
+  if(!validChosen(value)){$("identity-error").textContent="Use 3–12 letters followed by exactly four digits.";return}
+  if(value===short){$("identity-dialog").close();return}
+  if(!saveCode(value)){$("identity-error").textContent="Browser storage is unavailable. Enable site storage and try again.";return}
+  short=value; $("identity-dialog").close(); boot();
+  notice("Code saved in this browser. Checking availability.");
+};
+$("identity-input").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("identity-save").click()}};
 $("retry").onclick=boot;
 window.addEventListener("online",()=>{if(!conn&&!peer?.open)boot()});
 // Same-browser sessions use a per-session channel, separate from network connections.
@@ -764,7 +798,7 @@ function setupLocal(c){
   opened(c);
 }
 function receive({data:m}){
-  if(m?.to!==short || !valid(m.from)||typeof m.id!=="string")return;
+  if(codeTaken || m?.to!==short || !valid(m.from)||typeof m.id!=="string")return;
   const c=conn;
   if(m.kind==="find"){
     const incoming={name:m.from,id:m.id,incoming:true};
@@ -780,7 +814,7 @@ try{bus=new BroadcastChannel("ghostlink-signaling-v1");bus.onmessage=receive}cat
 $("join").onsubmit=e=>{
   e.preventDefault();if(conn)return;
   const name=$("code").value.trim().toLowerCase();
-  if(!valid(name))return notice("Enter a word followed by two to four digits.");
+  if(!valid(name))return notice("Enter 3–12 letters followed by 2–4 digits.");
   if(name===short)return notice("That’s your local code. Enter the other person’s code.");
   const c={name,id:Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-"),seeking:true,modern:/\d{4}$/.test(name),close(){}};
   reserve(c);signal(c,"find");

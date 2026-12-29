@@ -21,7 +21,7 @@ A two-person browser chat with a retro terminal interface, animated CRT grain, a
 3. Enter that code in **Remote code** and select **Connect**.
 4. Accept the incoming request on the other device and start chatting.
 
-The code changes when the page is refreshed. Refreshing also clears the displayed messages.
+Your code is saved in your browser and remains after refresh. Select **Edit** to choose 3–12 letters followed by four digits. Your code may be lost if you clear site data. Refreshing clears the displayed messages.
 
 ## Run locally
 
@@ -42,7 +42,7 @@ Open `http://localhost:8000` in your browser. An internet connection is needed f
 
 ## Privacy and limitations
 
-WebRTC data channels encrypt traffic in transit. Connection codes are short and do not verify a person's identity. Accept requests only from people you expect and avoid sharing sensitive information. Peers may be able to discover each other's network-facing IP addresses. Same-browser sessions use a local browser channel.
+WebRTC data channels encrypt traffic in transit. Connection codes do not verify a person's identity and are not reserved while you are offline. Accept requests only from people you expect and avoid sharing sensitive information. Peers may be able to discover each other's network-facing IP addresses. Same-browser sessions use a local browser channel.
 
 The app depends on a public PeerJS signaling service for connections across devices. Some networks may prevent a connection, and cross-network reliability has not been verified. GHOSTLINK is a prototype and has not undergone a comprehensive security audit.
 
