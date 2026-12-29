@@ -54,6 +54,16 @@ jobs:
       - name: Mobile Connection disclosure
         if: always() && !cancelled()
         run: python -u tests/mobile_connection.py
+        env:
+          GL_MOBILE_PREVIEW_DIR: mobile-preview
+      - name: Upload mobile preview screenshots
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostlink-mobile-preview
+          path: mobile-preview/*.png
+          if-no-files-found: error
+          retention-days: 7
 
   cross-host:
     runs-on: ubuntu-latest

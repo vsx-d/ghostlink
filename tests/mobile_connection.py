@@ -1,6 +1,7 @@
 """Mobile Connection disclosure regression using two real Chromium tabs."""
 import asyncio
 import os
+from pathlib import Path
 from aiohttp import web
 from playwright.async_api import async_playwright
 from browser_test import ROOT, relay, test_page
@@ -50,10 +51,16 @@ async def main():
             await a.locator('#send').click()
             await b.get_by_text('Reply while minimized',exact=True).wait_for()
             print('PASS: mobile heading retained, controls minimized, chat enlarged, messages exchanged',flush=True)
+            preview_dir=Path(os.environ['GL_MOBILE_PREVIEW_DIR']) if os.getenv('GL_MOBILE_PREVIEW_DIR') else None
+            if preview_dir:
+                preview_dir.mkdir(parents=True,exist_ok=True)
+                await a.screenshot(path=preview_dir/'ghostlink-mobile-minimized.png',animations='disabled')
             await toggle.press('Enter')
             assert await toggle.get_attribute('aria-expanded')=='true'
             assert await a.locator('#stop').is_visible()
             assert await a.evaluate("linked()")
+            if preview_dir:
+                await a.screenshot(path=preview_dir/'ghostlink-mobile-expanded.png',animations='disabled')
             await toggle.click()
             await a.set_viewport_size({'width':844,'height':390})
             await a.wait_for_function("matchMedia('(pointer:coarse)').matches && document.querySelector('#conn').dataset.collapsed==='true'")
