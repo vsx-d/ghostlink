@@ -540,10 +540,64 @@ async function saveAndName(value){
   if($("import-dialog").open)$("import-dialog").close();
   openContact(pub,existing?.name||"",true);
 }
-async function copyPublicCode(value,message="Public code copied."){
-  try{await navigator.clipboard.writeText(value);notice(message)}
-  catch{prompt("Copy this public code:",value)}
+// Match the temporary-code selection/execCommand fallback on local Android files.
+function legacyCopy(value,button){
+  const host=button?.closest("dialog[open]")||document.querySelector("dialog[open]")||document.body;
+  const selection=getSelection(),saved=[];
+  if(selection)for(let i=0;i<selection.rangeCount;i++)saved.push(selection.getRangeAt(i).cloneRange());
+  const span=document.createElement("span");
+  span.textContent=value;span.style.cssText="position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none;white-space:pre;user-select:text;-webkit-user-select:text;max-width:none;z-index:100";
+  host.append(span);
+  let copied=false;
+  try{
+    const r=document.createRange();r.selectNodeContents(span);
+    selection.removeAllRanges();selection.addRange(r);copied=document.execCommand("copy")===true;
+  }catch{}
+  finally{
+    selection?.removeAllRanges();span.remove();
+    for(const r of saved)try{selection.addRange(r)}catch{}
+  }
+  if(copied)return true;
+  // Some mobile browsers only copy a selected editable control.
+  const prev=document.activeElement,field=document.createElement("textarea");
+  field.value=value;field.readOnly=true;field.style.cssText="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;pointer-events:none";
+  host.append(field);
+  try{field.focus({preventScroll:true});field.select();field.setSelectionRange(0,value.length);copied=document.execCommand("copy")===true}catch{}
+  finally{field.remove();try{prev?.focus({preventScroll:true})}catch{}}
+  return copied;
 }
+const copyTimers=new WeakMap();
+function copyConfirmed(button,message){
+  notice(message);
+  if(!button)return;
+  const label=button.querySelector("span")||button;
+  if(!copyTimers.has(button))button.dataset.copyLabel=label.textContent;
+  clearTimeout(copyTimers.get(button));button.dataset.copied="true";label.textContent="Copied";
+  copyTimers.set(button,setTimeout(()=>{label.textContent=button.dataset.copyLabel;delete button.dataset.copied;delete button.dataset.copyLabel;copyTimers.delete(button)},1600));
+}
+async function copyPublicCode(value,message="Public code copied.",button=null){
+  if(!value)return false;
+  try{
+    if(navigator.clipboard?.writeText){
+      await navigator.clipboard.writeText(value);copyConfirmed(button,message);return true;
+    }
+  }catch{}
+  if(legacyCopy(value,button)){copyConfirmed(button,message);return true}
+  // Never report success if clipboard access failed. Offer a selectable value.
+  const field=$("manual-copy-value");
+  field.value=value;
+  $("manual-copy-dialog").showModal();
+  field.focus();field.select();
+  $("manual-copy-status").textContent="Clipboard unavailable. Select and copy the complete value manually.";
+  return false;
+}
+$("manual-copy-retry").onclick=()=>{
+  const field=$("manual-copy-value");
+  if(legacyCopy(field.value,$("manual-copy-retry"))){
+    $("manual-copy-status").textContent="Copied.";
+    copyConfirmed($("manual-copy-retry"),"Public code copied.");
+  }else{field.focus();field.select();$("manual-copy-status").textContent="Select and copy the value manually."}
+};
 async function consumeContactLink(){
   const hash=location.hash;
   if(!hash.startsWith("#contact="))return;
@@ -555,7 +609,7 @@ async function startIdentityUI(){
   GLPresence.onChange((id,state)=>{for(const el of document.querySelectorAll("[data-presence-id]"))if(el.dataset.presenceId===id)paintPresence(el,state)});
   $("contact-details").addEventListener("toggle",()=>GLPresence.setExpanded($("contact-details").open));
   $("import-save").onclick=async()=>{if(!pendingImport)return;const item=pendingImport;$("import-save").disabled=true;try{await saveAndName(item.pub)}catch(e){$("import-status").textContent=e.message||"Could not save contact."}finally{$("import-save").disabled=false}};
-  $("import-copy").onclick=()=>{if(pendingImport)copyPublicCode(pendingImport.pub)};
+  $("import-copy").onclick=e=>{if(pendingImport)copyPublicCode(pendingImport.pub,"Public code copied.",e.currentTarget)};
   $("import-cancel").onclick=()=>$("import-dialog").close();
   $("request-save").onclick=async()=>{const c=conn;if(!c?.verified||!c.incoming)return;$("request-save").disabled=true;try{await saveAndName(c.remoteHello.pub)}catch(e){notice(e.message||"Could not save contact.")}finally{$("request-save").disabled=false}};
   if(!/^https?:$/.test(location.protocol))$("qr-intro").textContent="Scan to visit the hosted GHOSTLINK. Until this version is published there, copy the public code and paste it in Add Contact.";
@@ -587,11 +641,8 @@ async function startIdentityUI(){
     $("identity-fingerprint").textContent="Public ID: "+identity.id.slice(4);
     $("identity-dialog").showModal();
   };
-  $("copy-identity").onclick=async()=>{
-    try{await navigator.clipboard.writeText(GI.contactURL(identity.pub));$("copy-identity").textContent="Copied";setTimeout(()=>$("copy-identity").textContent="Copy contact link",1500)}
-    catch{prompt("Copy this public contact link:",GI.contactURL(identity.pub))}
-  };
-  $("copy-code").onclick=$("copy-permanent").onclick=()=>{if(identity)copyPublicCode(identity.pub)};
+  $("copy-identity").onclick=e=>{if(identity)copyPublicCode(GI.contactURL(identity.pub),"Contact link copied.",e.currentTarget)};
+  $("copy-code").onclick=$("copy-permanent").onclick=e=>{if(identity)copyPublicCode(identity.pub,"Public code copied.",e.currentTarget)};
   const mobile=matchMedia("(max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
   function reposition(){
     if(mobile.matches)$("main").insertBefore($("transfer"),$("notice"));else $("tele").append($("transfer"));

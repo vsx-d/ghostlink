@@ -4,6 +4,7 @@
 - Consent-based 200 MB peer-to-peer file transfers, with chunked sending, progress, cancellation and explicit downloads.
 - Paperclip inside message input; incoming file consent above the composer and progress below Peer RTT (in the message channel on mobile).
 - Temporary Disconnect fills the connection row while linked; permanent ID has a Copy button, visible truncation, and a full-width My QR action on desktop.
+- Permanent public-key copying falls back to selection copying and offers a manual copy dialog if clipboard access is blocked.
 
 ## 2.0.0
 - Temporary and permanent QR identity modes.

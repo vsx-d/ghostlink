@@ -166,6 +166,17 @@ async def main():
         await b.context.grant_permissions(['clipboard-read','clipboard-write'])
         await b.locator('#copy-permanent').click()
         assert await b.evaluate("()=>navigator.clipboard.readText()")==key
+        # Reproduce local-file behavior: no async Clipboard API, but selection copy works.
+        await b.evaluate("""async()=>{
+            window.__testClipboard=navigator.clipboard;
+            await window.__testClipboard.writeText("fallback-sentinel");
+            Object.defineProperty(navigator,"clipboard",{configurable:true,value:undefined});
+        }""")
+        await b.locator('#copy-permanent').click()
+        assert await b.evaluate("()=>window.__testClipboard.readText()")==key
+        assert await b.locator('#copy-permanent span').text_content()=='Copied'
+        await b.evaluate("()=>{delete navigator.clipboard;delete window.__testClipboard}")
+        print('PASS: permanent public key copied with and without Clipboard API',flush=True)
         # QR link asks for consent before saving; then optional naming.
         link=await b.evaluate("(pub)=>GLIdentity.contactURL(pub)",key)
         await a.goto(link)
