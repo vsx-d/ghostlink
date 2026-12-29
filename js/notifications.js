@@ -45,5 +45,5 @@ const GN=(()=>{
     window.addEventListener("focus",()=>{paint();clear()});
     document.addEventListener("visibilitychange",()=>{if(!document.hidden){paint();clear()}});
   }
-  return {init,alert,clear};
+  return {init,alert,clear,refresh:paint};
 })();

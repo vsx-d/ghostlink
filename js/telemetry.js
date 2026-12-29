@@ -25,6 +25,7 @@ function plot() {
   $("avg_").textContent = fmt(samples.reduce((a, b) => a + b, 0) / n);
   $("max_").textContent = fmt(Math.max(...samples));
 }
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&linked())conn.connectedAt=performance.now()});
 function resetRtt() { samples = []; pings.clear(); lastPong=0; plot(); }
 
 setInterval(async()=>{

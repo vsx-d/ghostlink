@@ -7,7 +7,7 @@ $("open").onclick = () => view(true);
 $("open").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); view(true); } };
 $("back").onclick = () => view(false);
 
-$("help").onclick=()=>$("guide").showModal();
+$("help").onclick=()=>{GN.refresh();$("guide").showModal()};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("credits").hidden)view(false)});
 if(window.visualViewport)visualViewport.onresize=()=>{
   if(visualViewport.scale!==1)return;const h=visualViewport.height;document.body.style.height=h+"px";
