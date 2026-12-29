@@ -56,9 +56,17 @@ window.Peer=class extends E {
  destroy(){this.disconnected=true;this.open=false;this.ws.close();for(let r of Object.values(this.raw))r.close()}
 }
 """
+async def test_page(req):
+    html=(ROOT/'index.html').read_text()
+    if not LIVE:
+        html=html.replace('<script src="./vendor/qr.js">','<script>'+ADAPTER+'</script><script src="./vendor/qr.js">')
+    # Serve the real HTTP response rather than using route.fulfill: modern
+    # Chromium assigns synthetic responses an unknown network address space.
+    return web.Response(text=html,content_type='text/html')
 async def main():
     app=web.Application()
     app.router.add_get('/relay',relay)
+    app.router.add_get('/index.html',test_page)
     app.router.add_static('/',ROOT,show_index=True)
     runner=web.AppRunner(app);await runner.setup()
     await web.TCPSite(runner,'127.0.0.1',8765).start()
@@ -75,10 +83,6 @@ async def main():
             p.on('console',lambda m:print('Browser console:',m.text,flush=True) if m.type=='error' else None)
             p.on('requestfailed',lambda r:print('Request failed:',r.url,r.failure,flush=True))
             p.on('response',lambda r:print('HTTP error:',r.status,r.url,flush=True) if r.status>=400 else None)
-            async def replace(route):
-                html=(ROOT/'index.html').read_text();html=html.replace('<script src="./vendor/qr.js">','<script>'+ADAPTER+'</script><script src="./vendor/qr.js">')
-                await route.fulfill(body=html,content_type='text/html')
-            if not LIVE: await p.route('**/index.html*',replace)
             await p.goto('http://127.0.0.1:8765/index.html')
             try:
                 await p.wait_for_function("document.querySelector('#srv').textContent==='Online'",timeout=20000)
