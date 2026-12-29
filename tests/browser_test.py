@@ -8,6 +8,7 @@ from aiohttp import web
 from playwright.async_api import async_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
+LIVE=os.getenv('GHOSTLINK_LIVE_PEERJS')=='1'
 PEERS={}
 async def relay(req):
     ws=web.WebSocketResponse()
@@ -66,22 +67,33 @@ async def main():
         async def page():
             context=await browser.new_context()
             p=await context.new_page()
-            errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+            errors=[]
+            def onerror(e):
+                errors.append(str(e))
+                print('Browser exception:',e,flush=True)
+            p.on('pageerror',onerror)
+            p.on('console',lambda m:print('Browser console:',m.text,flush=True) if m.type=='error' else None)
+            p.on('requestfailed',lambda r:print('Request failed:',r.url,r.failure,flush=True))
+            p.on('response',lambda r:print('HTTP error:',r.status,r.url,flush=True) if r.status>=400 else None)
             async def replace(route):
                 html=(ROOT/'index.html').read_text();html=html.replace('<script src="./vendor/qr.js">','<script>'+ADAPTER+'</script><script src="./vendor/qr.js">')
                 await route.fulfill(body=html,content_type='text/html')
-            await p.route('**/index.html*',replace)
+            if not LIVE: await p.route('**/index.html*',replace)
             await p.goto('http://127.0.0.1:8765/index.html')
-            await p.wait_for_function("document.querySelector('#srv').textContent==='Online'")
+            try:
+                await p.wait_for_function("document.querySelector('#srv').textContent==='Online'",timeout=20000)
+            except Exception:
+                print('Startup state:',await p.evaluate("()=>({server:document.querySelector('#srv')?.textContent,status:document.querySelector('#status')?.textContent,peer:typeof Peer,identity:typeof GLIdentity,script:[...document.scripts].map(x=>x.src||'inline'),notice:document.querySelector('#notice')?.textContent,log:document.querySelector('#log')?.textContent})"),flush=True)
+                raise
             return p,errors
-        a,ae=await page();b,be=await page()
+        a,ae=await page();b,be=await page();print('PASS: two isolated browsers registered with '+('public PeerJS' if LIVE else 'local test signaling'),flush=True)
         # Temporary codes still support cross-context messaging.
         code=await b.locator('#me').inner_text()
         await a.locator('#code').fill(code);await a.locator('#go').click()
         await b.locator('#accept').click(timeout=15000)
         await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
-        await b.get_by_text('temporary test',exact=True).wait_for()
+        await b.get_by_text('temporary test',exact=True).wait_for();print('PASS: temporary chat',flush=True)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Permanent identities: share link, save, reconnect, verify, message.
@@ -91,30 +103,65 @@ async def main():
         key=await b.evaluate("async()=> (await GLIdentity.identity()).pub")
         await b.locator('#my-qr').click()
         assert await b.locator('#identity-qr').evaluate('(c)=>c.width>100')
+        # Decode the actual rendered canvas with an independent QR reader when installed.
+        try:
+            import zxingcpp, io, base64
+            from PIL import Image
+            png=await b.locator('#identity-qr').evaluate('(c)=>c.toDataURL()')
+            result=zxingcpp.read_barcode(Image.open(io.BytesIO(base64.b64decode(png.split(',')[1]))))
+            assert result and result.text.endswith('#contact='+key)
+            print('PASS: rendered QR independently decoded',flush=True)
+        except ImportError:
+            print('QR decoder unavailable; canvas size checked only',flush=True)
         await b.locator('#identity-dialog form button').click()
         # QR deep link opens add-contact.
         await a.evaluate("(pub)=>location.hash='contact='+pub",key)
         await a.locator('#contact-name').fill('Bob');await a.locator('#save-contact').click()
         await a.get_by_text('Bob',exact=True).wait_for()
+        print('PASS: contact QR link import',flush=True)
         await a.reload()
         await a.wait_for_function("document.querySelector('#srv').textContent==='Online'")
         await a.get_by_text('Bob',exact=True).wait_for()
         await b.reload()
         await b.wait_for_function("document.querySelector('#srv').textContent==='Online'")
         assert key==await b.evaluate("async()=> (await GLIdentity.identity()).pub")
+        print('PASS: contact and non-extractable identity persist after reload',flush=True)
         await a.locator('.contact-connect').click()
         await b.locator('#accept').click(timeout=16000)
         await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
         assert 'verified key' in await a.locator('#log').inner_text()
         await a.locator('#text').fill('persistent test');await a.locator('#send').click()
         await b.get_by_text('persistent test',exact=True).wait_for()
+        print('PASS: authenticated WebRTC message',flush=True)
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
+        # Offline recipient: connect should fail cleanly, retaining the contact.
+        await b.locator('#temporary-mode').click()
+        await b.wait_for_function("document.querySelector('#srv').textContent==='Online'")
+        await a.locator('.contact-connect').click()
+        await a.wait_for_function("document.querySelector('#status').textContent==='Standby' && /offline|unavailable|timed out/i.test(document.querySelector('#notice').textContent)",timeout=40000)
+        await a.get_by_text('Bob',exact=True).wait_for()
+        await b.locator('#permanent-mode').click()
+        await b.wait_for_function("document.querySelector('#srv').textContent==='Online'")
+        await a.locator('.contact-connect').click()
+        await b.locator('#accept').click(timeout=16000)
+        await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
+        await a.locator('#permanent-stop').click()
+        await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
+        print('PASS: offline recipient retained and reconnect works',flush=True)
         # Responsive: contacts accessible with telemetry hidden.
         await a.set_viewport_size({'width':390,'height':844})
         assert not await a.locator('#tele').is_visible()
         await a.locator('#contact-details summary').click()
         await a.get_by_text('Bob',exact=True).wait_for()
+        await a.get_by_role('button',name='Edit',exact=True).click()
+        await a.locator('#contact-name').fill('Bob renamed')
+        await a.locator('#save-contact').click()
+        await a.get_by_text('Bob renamed',exact=True).wait_for()
+        a.once('dialog',lambda d:d.accept())
+        await a.get_by_role('button',name='Remove',exact=True).click()
+        await a.locator('#contact-empty').wait_for()
+        print('PASS: mobile contact list, edit and remove',flush=True)
         assert not ae+be, ae+be
         print('PASS: temporary chat, QR rendering/deep link, local contacts, key persistence, authenticated WebRTC messaging, mobile layout')
         await browser.close()
