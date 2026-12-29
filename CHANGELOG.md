@@ -1,6 +1,11 @@
 # Changelog
 
-## 2.1.0 (development)
+## 3.0.0 (development)
+- Modular HTML, styles, JavaScript, vendor libraries and assets; offline shell service worker.
+- Dedicated negotiated WebRTC file channel, raw binary chunks, batched acknowledgements, adaptive bounded flow control and throttled progress.
+- Legacy clients retain the previous protocol.
+
+## 2.1.0
 - Consent-based 200 MB peer-to-peer file transfers, with chunked sending, progress, cancellation and explicit downloads.
 - Paperclip inside message input; incoming file consent above the composer and progress below Peer RTT (in the message channel on mobile).
 - Temporary Disconnect fills the connection row while linked; permanent ID has a Copy button, visible truncation, and a full-width My QR action on desktop.

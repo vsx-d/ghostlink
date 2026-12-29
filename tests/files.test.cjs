@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const digest=async blob=>{const h=createHash('sha256');for await(const chunk of blob.stream())h.update(chunk);return h.digest('hex')};
-const {create,LIMIT,CHUNK}=require('../files.js');
+const {create,LIMIT,CHUNK}=require('../js/file-legacy.js');
 const wait=async fn=>{const until=Date.now()+180000;while(!fn()){if(Date.now()>until)throw Error('Timed out');await new Promise(r=>setTimeout(r,5))}};
 function pair(){
  const aConn={},bConn={},notices=[];

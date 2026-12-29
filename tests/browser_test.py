@@ -59,7 +59,7 @@ window.Peer=class extends E {
 async def test_page(req):
     html=(ROOT/'index.html').read_text()
     if not LIVE:
-        html=html.replace('<script src="./vendor/qr.js">','<script>'+ADAPTER+'</script><script src="./vendor/qr.js">')
+        html=html.replace('<script src="./vendor/peer.js"></script>','<script>'+ADAPTER+'</script>')
     # Serve the real HTTP response rather than using route.fulfill: modern
     # Chromium assigns synthetic responses an unknown network address space.
     return web.Response(text=html,content_type='text/html')
@@ -91,9 +91,11 @@ async def main():
                 raise
             return p,errors
         a,ae=await page();b,be=await page();print('PASS: two isolated browsers registered with '+('public PeerJS' if LIVE else 'local test signaling'),flush=True)
-        async def transfer(sender, receiver):
+        async def transfer(sender, receiver, size=200001):
             await sender.locator('#attach:enabled').wait_for()
-            data=bytes((i*31)%256 for i in range(200001))
+            assert await sender.evaluate("()=>terminalFiles.view().protocol==='binary'")
+            assert await receiver.evaluate("()=>terminalFiles.view().protocol==='binary'")
+            data=(bytes((i*31)%256 for i in range(256)) * (size//256+1))[:size]
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
             await receiver.locator('#file-accept').wait_for()
             assert await receiver.evaluate("()=>document.querySelector('#file-request').parentElement.id==='main' && document.querySelector('#file-request').getBoundingClientRect().bottom<=document.querySelector('#entry').getBoundingClientRect().top")
@@ -103,8 +105,12 @@ async def main():
             await receiver.locator('#file-decline').click()
             await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='Peer declined file.'")
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
+            import time
+            start=time.monotonic()
             await receiver.locator('#file-accept').click()
-            await receiver.locator('#file-download').wait_for(timeout=30000)
+            await receiver.locator('#file-download').wait_for(timeout=90000)
+            seconds=time.monotonic()-start
+            print(f'Binary WebRTC benchmark: {len(data)/1e6:.2f} MB in {seconds:.2f}s; {len(data)/1e6/max(seconds,0.001):.2f} MB/s',flush=True)
             await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='File delivered.'")
             async with receiver.expect_download() as event:
                 await receiver.locator('#file-download').click()
@@ -123,7 +129,7 @@ async def main():
         assert await a.evaluate("()=>Math.abs(document.querySelector('#stop').getBoundingClientRect().width-document.querySelector('#remote-fields').getBoundingClientRect().width)<2")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
         await b.get_by_text('temporary test',exact=True).wait_for();assert await a.locator('#me').inner_text() in await b.locator('.msg.in small').inner_text();print('PASS: temporary chat',flush=True)
-        await transfer(a,b)
+        await transfer(a,b,20_000_000)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         assert await a.locator('#code').is_visible()

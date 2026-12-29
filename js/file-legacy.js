@@ -122,5 +122,5 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
  return {connect,disconnect,offer,accept,decline,cancel,dismiss,message,view};
 }
 const api={create,LIMIT,CHUNK,safeName};
-if(typeof module==="object"&&module.exports)module.exports=api;else root.GLFiles=api;
+if(typeof module==="object"&&module.exports)module.exports=api;else root.GLFilesLegacy=api;
 })(typeof window==="object"?window:globalThis);

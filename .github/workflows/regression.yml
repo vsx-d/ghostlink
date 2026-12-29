@@ -21,10 +21,9 @@ jobs:
           python-version: '3.12'
       - name: Crypto checks and JavaScript syntax
         run: |
-          node --check app.js
-          node --check identity.js
-          node --check files.js
-          node --test tests/identity.test.cjs tests/files.test.cjs
+          for f in js/*.js; do node --check "$f"; done
+          node --check sw.js
+          node --test tests/identity.test.cjs tests/files.test.cjs tests/binary.test.cjs
       - name: Install browser test dependencies
         run: |
           python -m pip install playwright aiohttp zxing-cpp pillow

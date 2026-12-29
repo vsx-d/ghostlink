@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 global.window=global;
 global.location={origin:'https://vsx-d.github.io',pathname:'/ghostlink/'};
-vm.runInThisContext(fs.readFileSync('identity.js','utf8'));
+vm.runInThisContext(fs.readFileSync('js/identity.js','utf8'));
 vm.runInThisContext(fs.readFileSync('vendor/qr.js','utf8'));
 const GI=global.GLIdentity;
 const b64=b=>Buffer.from(b).toString('base64url');

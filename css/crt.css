@@ -1,0 +1,54 @@
+/* Phosphor bloom, followed by the screen's fixed raster and a moving noise field. */
+:root{
+  --glow:-.55px 0 1px #ff96984a,.65px 0 1px #ffe68760,
+         0 0 2.1px #ffdfaaa6,0 0 6px #ffc37761,0 0 13px #ffb75c42;
+  --focus:.56px;
+}
+body, h1,h2,h3,button,label,.lab,dl,header,#me,textarea,input,#mirror{font-weight:700}
+#app,.frame,dialog{filter:blur(var(--focus))}
+#app,#credits,dialog,#open,#help{ text-shadow:var(--glow) }
+h1,h2,#me,.frame dt,.frame dd{
+  text-shadow:var(--glow),0 0 4px #ffc77f55,0 0 16px #ffc26d50
+}
+#text{color:transparent;text-shadow:none}
+#cur{text-shadow:none}
+input::placeholder{font-weight:700;text-shadow:0 0 3px #f1bd7780}
+#noise,#crt{pointer-events:none;position:fixed;z-index:12;overflow:hidden}
+#noise{
+  inset:-128px;width:auto;height:auto;opacity:.117;
+  background-repeat:repeat;animation:staticField .84s steps(1,end) infinite;
+  will-change:transform
+}
+@keyframes staticField{
+  0%{transform:translate3d(0,0,0)}
+  7%{transform:translate3d(-83px,29px,0)}
+  14%{transform:translate3d(57px,-94px,0)}
+  21%{transform:translate3d(-23px,-71px,0)}
+  28%{transform:translate3d(91px,53px,0)}
+  35%{transform:translate3d(-113px,-15px,0)}
+  42%{transform:translate3d(31px,107px,0)}
+  49%{transform:translate3d(79px,-33px,0)}
+  56%{transform:translate3d(-47px,64px,0)}
+  63%{transform:translate3d(107px,9px,0)}
+  70%{transform:translate3d(-91px,-97px,0)}
+  77%{transform:translate3d(11px,41px,0)}
+  84%{transform:translate3d(-57px,-43px,0)}
+  91%{transform:translate3d(39px,-17px,0)}
+  98%{transform:translate3d(-17px,87px,0)}
+}
+#crt{z-index:13;background:
+ radial-gradient(ellipse at center,transparent 53%,#09080613 76%,#02020135),
+ repeating-linear-gradient(to bottom,#08070308 0 1px,#fff3cb05 1px 2px,#09070448 2px 3px),
+ repeating-linear-gradient(to right,#ffaf8605 0 1px,#00000010 1px 2px,#01020920 2px 3px)}
+#crt::after{content:"";position:absolute;inset:0 0 auto;height:19%;
+ background:linear-gradient(transparent,#ffe9bf06 47%,#ffc77604 54%,transparent);
+ animation:verticalDrift 9.7s linear infinite}
+@keyframes verticalDrift{from{transform:translateY(-110%)}to{transform:translateY(540%)}}
+@media(max-width:750px){
+  :root{--focus:.42px}
+  #noise{opacity:.1}
+}
+@media(prefers-reduced-motion:reduce){
+  #noise,#crt::after{animation:none;will-change:auto}
+  #crt::after{display:none}
+}
