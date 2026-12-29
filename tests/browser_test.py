@@ -211,7 +211,7 @@ async def main():
             await p.wait_for_function("!!conn?.resumeKey")
         await enable_alert_capture(a)
         await a.evaluate("()=>lost(conn,'Simulated transport interruption.')")
-        assert await a.locator('#status').inner_text()=='Reconnecting'
+        assert await a.locator('#status').text_content()=='Reconnecting'
         for p in [a,b]:
             await p.wait_for_function("linked() && conn.resuming",timeout=40000)
             assert not await p.locator('#request').is_visible()
@@ -454,4 +454,5 @@ async def main():
         print('PASS: temporary chat, QR rendering/deep link, local contacts, key persistence, authenticated WebRTC messaging, mobile layout')
         await browser.close()
     await runner.cleanup()
-asyncio.run(main())
+if __name__=='__main__':
+    asyncio.run(main())
