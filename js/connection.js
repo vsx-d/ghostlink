@@ -1,3 +1,34 @@
+// Retain the bundled PeerJS servers, and allow TCP to the same TURN hosts
+// for clients whose mobile network blocks UDP. Do not mutate PeerJS defaults.
+function peerOptions(){
+  const base=window.peerjs?.util?.defaultConfig;
+  if(!base?.iceServers)return {secure:true};
+  const iceServers=base.iceServers.map(server=>{
+    const urls=[].concat(server.urls);
+    const tcp=urls.filter(url=>/^turn:[^?]+$/i.test(url)).map(url=>url+"?transport=tcp");
+    return tcp.length?{...server,urls:[...new Set([...urls,...tcp])]}:server;
+  });
+  return {secure:true,config:{...base,iceServers}};
+}
+function linkStage(c,message){
+  if(conn!==c||c.resuming||c.accepted||!c.auth)return;
+  clearTimeout(alertTimer);
+  $("notice").textContent=message;$("notice").hidden=false;
+}
+function routeFailure(c){
+  if(!c.auth||c.resuming||c.accepted||c.local)return "Link failed. Check your network.";
+  if(c.open)return c.verified?"Peer left before accepting.":"The link closed during identity verification. Retry on both devices.";
+  if(!c.incoming&&!c.pc?.remoteDescription)return "No answer from the remote browser. Check that Permanent is online on both devices.";
+  if(c.pc?.iceConnectionState==="connected"||c.pc?.iceConnectionState==="completed")return "WebRTC connected but the data channel did not open. Retry on both devices.";
+  return c.hasRelay?"No working WebRTC route. Switch networks and try again.":"No working WebRTC route. No local TURN relay was found. Try the same Wi-Fi or another network.";
+}
+function openingFailed(c){
+  if(conn!==c||c.accepted)return;
+  const why=routeFailure(c);
+  if(c.resuming)return lost(c,why);
+  if(c.auth)add(why);
+  drop(c,why);
+}
 function drop(c,why,keepRecovery=false,closeDelay=0) {
   if(!c || conn!==c)return;
   const was=c.accepted;
@@ -35,7 +66,8 @@ function deliver(c,d){
 }
 function reserve(c){
   conn=c;resetRtt();notice("");ui();
-  timer=setTimeout(()=>c.resuming?lost(c,"Recovery attempt timed out."):drop(c,c.open?"No answer. Check the code and try again.":"Link timed out. Try a different network."),c.resuming?Math.max(1,Math.min(12000,recovery.until-Date.now())):30000);
+  linkStage(c,c.incoming?"Finding a network route to the caller…":"Contacting the other browser…");
+  timer=setTimeout(()=>c.resuming?lost(c,"Recovery attempt timed out."):c.auth?openingFailed(c):drop(c,"Link timed out. Try a different network."),c.resuming?Math.max(1,Math.min(12000,recovery.until-Date.now())):c.auth?22000:30000);
 }
 function showRequest(c){
   if(conn!==c)return;
@@ -56,7 +88,12 @@ async function handleAuth(c,d){
     if(conn!==c)return;
     c.verified=true;
     c.name=senderName(c)+" [verified key]";
-    if(!resumeOpened(c)&&c.incoming)showRequest(c);
+    if(!resumeOpened(c)){
+      clearTimeout(timer);
+      timer=setTimeout(()=>drop(c,"Request expired."),45000);
+      linkStage(c,c.incoming?"Identity verified. Review the incoming request.":"Identity verified. Waiting for the other person to accept…");
+      if(c.incoming)showRequest(c);
+    }
     return;
   }
   if(d?.gl==="decline")return deliver(c,d);
@@ -65,10 +102,20 @@ async function handleAuth(c,d){
 }
 function opened(c){
   if(c!==conn)return c.close();
+  if(c.open)return;
   c.open=true;
   clearTimeout(timer);
   timer=setTimeout(()=>c.resuming?lost(c,"Recovery handshake timed out."):drop(c,"Request expired."),c.resuming?Math.max(1,Math.min(10000,recovery.until-Date.now())):45000);
   if(c.auth){
+    if(!c.resuming){
+      linkStage(c,"Network connected. Verifying the permanent ID…");
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        if(conn!==c||c.verified)return;
+        const reason="Identity verification timed out. Refresh both browsers and retry in Permanent mode.";
+        add(reason);drop(c,reason);
+      },12000);
+    }
     try{c.hello=GI.hello(identity);c.send(c.hello)}catch{c.resuming?lost(c,"Identity handshake failed."):drop(c,"Identity handshake failed.")}
   }else if(!resumeOpened(c)){if(c.incoming)showRequest(c);else if(!c.modern)ready(c)}
 }
@@ -80,11 +127,26 @@ $("stop").onclick=()=>intentionalStop(linked()?"You disconnected.":recovery?"Rec
 $("permanent-stop").onclick=$("stop").onclick;
 function attachRemote(raw,c){
   c.close=()=>{raw.close();if(raw.peerConnection?.connectionState!=="closed")raw.peerConnection?.close()};c.send=d=>raw.send(d);
+  c.pc=raw.peerConnection;
+  if(c.auth&&c.pc){
+    c.pc.addEventListener?.("icecandidate",event=>{
+      if(event.candidate?.type==="relay")c.hasRelay=true;
+    });
+    c.pc.addEventListener?.("iceconnectionstatechange",()=>{
+      if(conn!==c||c.open)return;
+      const state=c.pc.iceConnectionState;
+      if(state==="checking")linkStage(c,"Checking direct and relay routes…");
+      if(state==="connected"||state==="completed")linkStage(c,"Opening the secure data channel…");
+      if(state==="failed")openingFailed(c);
+    });
+  }
   raw.on("open",()=>{c.pc=raw.peerConnection;opened(c)});
   raw.on("data",d=>queueData(c,d));
-  raw.on("close",()=>lost(c,"Link closed."));
-  raw.on("error",()=>lost(c,"Link failed. Check your network."));
-  raw.on("iceStateChanged",s=>{if(s==="failed")lost(c,"Network blocked the link. Try another network.")});
+  raw.on("close",()=>c.auth&&!c.open?openingFailed(c):lost(c,"Link closed."));
+  raw.on("error",()=>c.auth&&!c.open?openingFailed(c):lost(c,"Link failed. Check your network."));
+  raw.on("iceStateChanged",s=>{if(s==="failed")c.auth&&!c.open?openingFailed(c):lost(c,"Network blocked the link. Try another network.")});
+  // A fast peer can already be open by the time application listeners attach.
+  if(raw.open&&!c.open)opened(c);
 }
 function queueData(c,d){
   c.authQueue=(c.authQueue||Promise.resolve()).then(()=>c.auth?handleAuth(c,d):deliver(c,d))
@@ -104,7 +166,7 @@ function boot(){
   const old=peer;peer=null;old?.destroy();
   $("srv").textContent="Starting";ui();
   if(!window.Peer||!routeId()){$("srv").textContent="Offline";return ui()}
-  const p=peer=new Peer(routeId(),{secure:true});
+  const p=peer=new Peer(routeId(),peerOptions());
   const offline=(retry=true)=>{if(peer!==p||shuttingDown)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui();if(retry)signalBackoff(p)};
   serverTimer=setTimeout(()=>{if(!p.open)offline()},8500);
   p.on("open",()=>{if(peer!==p)return;clearTimeout(serverTimer);signalRestored();$("srv").textContent="Online";if(!conn)add(mode==="permanent"?"Ready. Share your permanent QR or select a contact.":"Ready. Share your code.");ui()});

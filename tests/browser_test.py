@@ -120,6 +120,29 @@ async def main():
             await receiver.locator('#file-dismiss').click()
             await sender.locator('#file-dismiss').click()
             print('PASS: declined file, accepted chunked transfer and byte-exact download',flush=True)
+        if LIVE:
+            # Probe only the standard app ICE configuration. Never log addresses or credentials.
+            probe=await a.evaluate("""async()=>{
+                const config=peer.options.config;
+                const pc=new RTCPeerConnection({...config,iceTransportPolicy:'relay'});
+                const types=new Set(),errors=new Set();
+                const done=new Promise(resolve=>{
+                  pc.onicecandidate=({candidate})=>{
+                    if(!candidate)return resolve();
+                    if(candidate.type==='relay')types.add(candidate.relayProtocol||'relay');
+                  };
+                  pc.onicecandidateerror=e=>errors.add(e.errorCode);
+                  setTimeout(resolve,12000);
+                });
+                try{
+                  pc.createDataChannel('test');
+                  await pc.setLocalDescription(await pc.createOffer());
+                  await done;
+                  return {relays:[...types],errors:[...errors],tcp:config.iceServers.some(s=>[].concat(s.urls).some(url=>url.endsWith('?transport=tcp')))};
+                }finally{pc.close()}
+            }""")
+            print('TURN candidate check:',probe,flush=True)
+            assert probe['tcp']
         # Verify local notification consent, privacy and foreground suppression
         # without relying on OS notifications or granting actual permission.
         await a.evaluate("""()=>{
@@ -271,8 +294,27 @@ async def main():
             await a.locator('.contact-presence[data-state=online]').wait_for(timeout=20000)
             assert not await b.locator('#request').is_visible()
             print('PASS: authenticated quiet presence on dropdown',flush=True)
+        if not LIVE:
+            # Drop the ICE candidates, then ensure both terminals leave Linking
+            # without exposing an unverified Accept prompt or losing the saved contact.
+            for p in (a,b):
+                await p.evaluate("""()=>{
+                    window.savedSignal=peer.signal;
+                    peer.signal=function(to,kind,data){
+                      if(kind!=='ice')return window.savedSignal.call(this,to,kind,data);
+                    };
+                }""")
+            await a.locator('.contact-connect').click()
+            await b.wait_for_function("document.querySelector('#status').textContent==='Linking'")
+            for p in (a,b):
+                assert not await p.locator('#request').is_visible()
+                await p.wait_for_function("document.querySelector('#status').textContent==='Standby'",timeout=28000)
+                assert 'No working WebRTC route' in await p.locator('#log').inner_text()
+                await p.evaluate("()=>{peer.signal=window.savedSignal}")
+            print('PASS: blocked ICE on both terminals times out with a route diagnostic, no premature Accept',flush=True)
         await a.locator('.contact-connect').click()
         await b.locator('#request-save').click(timeout=16000)
+        await a.wait_for_function("document.querySelector('#notice').textContent.includes('Waiting for the other person')")
         await b.locator('#contact-name').fill('Alice')
         await b.locator('#save-contact').click()
         assert await b.locator('#request').is_visible()

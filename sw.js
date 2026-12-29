@@ -1,5 +1,5 @@
 // Offline shell only. Identities, contact lists, chat and files are never cached here.
-const CACHE="ghostlink-v3.1-shell-1";
+const CACHE="ghostlink-v3.1-shell-2";
 const SHELL=["./index.html","./manifest.json","./css/main.css","./css/crt.css","./css/layout.css","./css/responsive.css","./assets/favicon.svg","./assets/fonts/terminal.woff2","./assets/profile.png","./assets/panel.jpg","./assets/icons/icon-192.png","./assets/icons/icon-512.png","./vendor/peer.js","./vendor/qr.js","./js/identity.js","./js/presence.js","./js/transport.js","./js/file-legacy.js","./js/file-binary.js","./js/file-transfer.js","./js/app.js","./js/messaging.js","./js/reconnect.js","./js/notifications.js","./js/connection.js","./js/telemetry.js","./js/crt.js","./js/contacts.js","./js/bootstrap.js"];
 const urls=new Set(SHELL.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL))));
