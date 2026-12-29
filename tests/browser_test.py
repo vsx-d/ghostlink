@@ -118,11 +118,33 @@ async def main():
         except ImportError:
             print('QR decoder unavailable; canvas size checked only',flush=True)
         await b.locator('#identity-dialog form button').click()
-        # QR deep link opens add-contact.
-        await a.evaluate("(pub)=>location.hash='contact='+pub",key)
-        await a.locator('#contact-name').fill('Bob');await a.locator('#save-contact').click()
+        # Opening an actual QR link on a new page saves before the name prompt.
+        link=await b.evaluate("(pub)=>GLIdentity.contactURL(pub)",key)
+        await a.goto(link)
+        await a.locator('#contact-dialog[open]').wait_for()
+        assert await a.locator('#contact-dialog-title').text_content()=='Name contact'
+        assert not await a.locator('#contact-key-fields').is_visible()
+        saved=await a.evaluate("()=>JSON.parse(localStorage.getItem('ghostlink.contacts.v1'))")
+        assert len(saved)==1 and saved[0]['pub']==key and saved[0]['name'].startswith('Unnamed ')
+        await a.locator('#cancel-contact').click()
+        assert await a.locator('#contact-count').text_content()=='1'
+        # Reopening the same link must not duplicate the contact.
+        await a.goto(link)
+        await a.locator('#contact-dialog[open]').wait_for()
+        assert await a.locator('#contact-count').text_content()=='1'
+        await a.locator('#contact-name').fill('Bob')
+        await a.locator('#save-contact').click()
         await a.get_by_text('Bob',exact=True).wait_for()
-        print('PASS: contact QR link import',flush=True)
+        # A subsequent scan preserves the saved name and still leaves one contact.
+        await a.evaluate("(pub)=>location.hash='contact='+pub",key)
+        await a.locator('#contact-dialog[open]').wait_for()
+        assert await a.locator('#contact-name').input_value()=='Bob'
+        await a.locator('#cancel-contact').click()
+        assert await a.locator('#contact-count').text_content()=='1'
+        await a.evaluate("()=>location.hash='contact=invalid'")
+        await a.wait_for_function("!location.hash")
+        assert await a.locator('#contact-count').text_content()=='1'
+        print('PASS: QR link navigation, automatic contact saving, optional naming, deduplication and invalid-key rejection',flush=True)
         await a.reload()
         await a.wait_for_function("document.querySelector('#srv').textContent==='Online'")
         await a.get_by_text('Bob',exact=True).wait_for()
