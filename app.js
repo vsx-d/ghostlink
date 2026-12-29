@@ -444,14 +444,39 @@ async function connectContact(item){
   reserve(c);
   try{attachRemote(peer.connect(item.id,{reliable:true}),c)}catch{drop(c,"Connection failed. Try again.")}
 }
-function openContact(pub="",name=""){
+function openContact(pub="",name="",imported=false){
   $("contact-key").value=pub;$("contact-name").value=name;$("contact-error").textContent="";
+  $("contact-dialog-title").textContent=imported?"Name contact":"Add contact";
+  $("contact-key-fields").hidden=imported;
+  $("contact-key").readOnly=imported;
+  $("contact-import-note").hidden=!imported;
+  $("save-contact").textContent=imported?"Save name":"Save contact";
+  $("cancel-contact").textContent=imported?"Later":"Cancel";
   if(!$("contact-dialog").open)$("contact-dialog").showModal();
+  if(imported)$("contact-name").focus();
 }
-function consumeContactLink(){
-  if(!location.hash.startsWith("#contact="))return;
-  try{openContact(GI.parse(location.href));history.replaceState(null,"",location.pathname+location.search)}
-  catch{notice("Invalid contact QR.")}
+// Opening a contact QR link is an explicit import. Validate the key and
+// store it before asking for a name. This never dials or accepts a peer.
+async function consumeContactLink(){
+  const hash=location.hash;
+  if(!hash.startsWith("#contact="))return;
+  try{
+    const pub=GI.parse(hash),id=await GI.idFor(pub);
+    if(location.hash!==hash)return;
+    const own=identity?.pub||await GI.storedPublicKey().catch(()=>null);
+    if(location.hash!==hash)return;
+    if(own===pub)throw Error("This is your own public identity.");
+    contacts=loadContacts();
+    const existing=contacts.find(c=>c.pub===pub);
+    if(!existing){
+      if(contacts.length>=200)throw Error("Contact limit reached.");
+      saveContacts([...contacts,{pub,id,name:"Unnamed "+id.slice(4,12)}]);
+    }else renderContacts();
+    $("contact-details").open=true;
+    openContact(pub,existing?.name||"",true);
+    notice(existing?"Contact already saved. You can update its name.":"Contact saved locally. Add a name or choose Later.");
+  }catch(e){notice(e.message||"Invalid contact QR.")}
+  finally{if(location.hash===hash)try{history.replaceState(null,"",location.href.split("#")[0])}catch{}}
 }
 async function startIdentityUI(){
   contacts=loadContacts();renderContacts();
