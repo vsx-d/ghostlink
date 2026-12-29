@@ -27,6 +27,17 @@ window.GLIdentity = (() => {
       return {...keys,pub,id:await idFor(pub)};
     }finally{db.close()}
   }
+  // Read a pre-existing identity without generating a key or changing modes.
+  async function storedPublicKey(){
+    const db=await dbOpen();
+    try{
+      const keys=await new Promise((resolve,reject)=>{
+        const r=db.transaction("identity","readonly").objectStore("identity").get("keys");
+        r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+      });
+      return keys?b64(await crypto.subtle.exportKey("raw",keys.publicKey)):null;
+    }finally{db.close()}
+  }
   async function publicKey(pub){
     if(typeof pub!=="string"||!/^[A-Za-z0-9_-]{87}$/.test(pub))throw Error("Invalid public key");
     const raw=un64(pub);
@@ -56,7 +67,8 @@ window.GLIdentity = (() => {
     if(typeof sig!=="string"||!/^[A-Za-z0-9_-]{86}$/.test(sig))return false;
     return crypto.subtle.verify(sigAlgo,await publicKey(other.pub),un64(sig),transcript(other,own,fingerprints(pc.remoteDescription),fingerprints(pc.localDescription)));
   }
-  const contactURL=pub=>location.origin+location.pathname+"#contact="+pub;
+  const contactURL=pub=>(/^https?:$/.test(location.protocol)||(!location.protocol&&/^https?:/.test(location.origin))
+    ?location.origin+location.pathname:"https://vsx-d.github.io/ghostlink/")+"#contact="+pub;
   function parse(value){
     const s=value.trim();
     if(s.length>2048)throw Error("Invalid contact");
@@ -64,5 +76,5 @@ window.GLIdentity = (() => {
     if(!pub)throw Error("Paste a GHOSTLINK contact link or public key.");
     return pub;
   }
-  return {identity,idFor,hello,proof,verify,contactURL,parse};
+  return {identity,storedPublicKey,idFor,hello,proof,verify,contactURL,parse};
 })();
