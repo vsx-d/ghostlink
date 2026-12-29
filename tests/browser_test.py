@@ -153,9 +153,31 @@ async def main():
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         print('PASS: offline recipient retained and reconnect works',flush=True)
-        # Responsive: contacts accessible with telemetry hidden.
+        # Network stays expanded on desktop and collapses only on mobile.
+        assert await a.locator('#network-heading').is_visible()
+        assert await a.locator('#srv').is_visible()
+        assert not await a.locator('#network-details summary').is_visible()
         await a.set_viewport_size({'width':390,'height':844})
+        await a.wait_for_function("!document.querySelector('#network-details').open")
         assert not await a.locator('#tele').is_visible()
+        assert not await a.locator('#srv').is_visible()
+        await a.locator('#network-details summary').click()
+        assert await a.locator('#srv').is_visible()
+        await a.locator('#network-details summary').click()
+        assert not await a.locator('#srv').is_visible()
+        styles=await a.evaluate("""()=>['#network-details summary','#contact-details summary'].map(x=>{
+            const s=getComputedStyle(document.querySelector(x));
+            return [s.fontFamily,s.fontSize,s.fontWeight,s.letterSpacing,s.color];
+        })""")
+        assert styles[0]==styles[1],styles
+        await a.set_viewport_size({'width':1280,'height':720})
+        await a.wait_for_function("document.querySelector('#network-details').open")
+        assert await a.locator('#srv').is_visible()
+        assert not await a.locator('#network-details summary').is_visible()
+        await a.set_viewport_size({'width':390,'height':844})
+        await a.wait_for_function("!document.querySelector('#network-details').open")
+        print('PASS: mobile-only Network toggle and matching Contacts typography',flush=True)
+        # Responsive: contacts accessible with telemetry hidden.
         await a.locator('#contact-details summary').click()
         await a.get_by_text('Bob',exact=True).wait_for()
         await a.get_by_role('button',name='Edit',exact=True).click()
