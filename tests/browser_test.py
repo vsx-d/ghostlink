@@ -117,20 +117,17 @@ async def main():
             print('PASS: rendered QR independently decoded',flush=True)
         except ImportError:
             print('QR decoder unavailable; canvas size checked only',flush=True)
-        png=await b.locator('#identity-qr').evaluate('(c)=>c.toDataURL()')
         await b.locator('#identity-dialog form button').click()
-        import base64
-        await a.locator('#scan-qr').click()
-        await a.locator('#scanner-file').set_input_files({'name':'contact.png','mimeType':'image/png','buffer':base64.b64decode(png.split(',')[1])})
-        await a.locator('#import-dialog[open]').wait_for()
-        assert await a.locator('#contact-count').text_content()=='0'
-        await a.locator('#import-cancel').click()
-        print('PASS: local QR image scan, explicit cancel',flush=True)
+        assert await b.evaluate("()=>document.querySelector('#my-qr').previousElementSibling.id==='identity-label' && !document.querySelector('#scan-qr')")
         # QR link asks for consent before saving; then optional naming.
         link=await b.evaluate("(pub)=>GLIdentity.contactURL(pub)",key)
         await a.goto(link)
         await a.locator('#import-dialog[open]').wait_for()
         assert await a.locator('#contact-count').text_content()=='0'
+        await a.locator('#import-cancel').click()
+        assert await a.locator('#contact-count').text_content()=='0'
+        await a.goto(link)
+        await a.locator('#import-dialog[open]').wait_for()
         await a.locator('#import-save').click()
         await a.locator('#contact-dialog[open]').wait_for()
         assert await a.locator('#contact-dialog-title').text_content()=='Name contact'

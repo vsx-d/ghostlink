@@ -516,12 +516,11 @@ async function consumeContactLink(){
 async function startIdentityUI(){
   GLPresence.onChange((id,state)=>{for(const el of document.querySelectorAll("[data-presence-id]"))if(el.dataset.presenceId===id)paintPresence(el,state)});
   $("contact-details").addEventListener("toggle",()=>GLPresence.setExpanded($("contact-details").open));
-  GLScanner.init(showImportOffer);
   $("import-save").onclick=async()=>{if(!pendingImport)return;const item=pendingImport;$("import-save").disabled=true;try{await saveAndName(item.pub)}catch(e){$("import-status").textContent=e.message||"Could not save contact."}finally{$("import-save").disabled=false}};
   $("import-copy").onclick=()=>{if(pendingImport)copyPublicCode(pendingImport.pub)};
   $("import-cancel").onclick=()=>$("import-dialog").close();
   $("request-save").onclick=async()=>{const c=conn;if(!c?.verified||!c.incoming)return;$("request-save").disabled=true;try{await saveAndName(c.remoteHello.pub)}catch(e){notice(e.message||"Could not save contact.")}finally{$("request-save").disabled=false}};
-  if(!/^https?:$/.test(location.protocol))$("qr-intro").textContent="Scan to visit the hosted GHOSTLINK. Until this version is published there, use the in-app scanner or copy the public code.";
+  if(!/^https?:$/.test(location.protocol))$("qr-intro").textContent="Scan to visit the hosted GHOSTLINK. Until this version is published there, copy the public code and paste it in Add Contact.";
   contacts=loadContacts();renderContacts();
   $("temporary-mode").onclick=()=>chooseMode("temporary");
   $("permanent-mode").onclick=()=>chooseMode("permanent");
