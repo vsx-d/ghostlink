@@ -277,7 +277,6 @@ dialog p{font-weight:400}
  input{margin:0;flex:1;padding:.5em;font-size:1em}
  #go,#stop{width:auto;min-width:6.1em;font-size:.97em}
  #diag{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.5em;padding:.62em 0 .75em}
- #diag h3{grid-area:1/1;font-size:.86em}
  #diag dl{grid-area:2/1/3/-1;display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);margin:0;gap:.55em .4em;align-items:baseline;font-size:1em}
  #diag dl dt:nth-of-type(even){border-left:1px solid var(--line);padding-left:clamp(12px,3vw,28px)}
  #diag dl dd:nth-of-type(odd){padding-right:clamp(8px,2.3vw,20px)}
@@ -336,13 +335,13 @@ dialog p{font-weight:400}
 #permanent-stop{width:100%;padding:.47em;margin-top:.4em}
 .identity-hint{font-size:.82em;color:var(--dim);margin:.5em 0}
 #right-rail{grid-area:tele;display:flex;flex-direction:column;gap:var(--gap);min-height:0;min-width:0}
-#right-rail #tele{flex:0 1 auto;min-height:0}
-#contacts{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+#right-rail #tele{flex:1;min-height:0}
+#conn #contacts{margin:0 var(--pad);border-top:1px dashed var(--line);min-width:0}
 #network-details>summary,#contact-details>summary{cursor:pointer;color:var(--dim);font-size:.86em;font-weight:700;letter-spacing:.075em;text-transform:uppercase}
-#network-details>summary{display:none}
-#contact-details>summary{padding:.65em var(--pad);border-bottom:1px solid var(--line)}
+#network-details>summary,#contact-details>summary{display:list-item}
+#contact-details>summary{padding:.7em 0}
 #contact-count{float:right;color:var(--dim)}
-.contact-body{padding:.6em var(--pad)}
+.contact-body{padding:0 0 .75em}
 #add-contact{width:100%;padding:.4em;font-size:.9em}
 #contact-empty{color:var(--dim);font-size:.85em;margin:.7em 0}
 .contact-row{border-bottom:1px dashed var(--line);padding:.6em 0;display:grid;gap:.3em;min-width:0}
@@ -358,10 +357,8 @@ dialog p{font-weight:400}
 #contact-error{color:var(--bright);overflow-wrap:anywhere}
 @media (max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse){
  #right-rail{display:none}
- #conn #contacts{border:0;box-shadow:none;margin:0 var(--pad);border-top:1px dashed var(--line);overflow:visible}
  #conn #contact-details>summary,#network-details>summary{display:list-item;padding:.4em 0;border:0}
  #diag{display:block;padding:.12em 0}
- #app #network-heading{display:none}
  #network-content{display:grid;grid-template-columns:1fr auto;gap:.4em;padding:.35em 0 .5em}
  #diag dl{grid-area:1/1/2/-1}
  #diag #retry{grid-area:2/1/3/-1;justify-self:start}
@@ -393,12 +390,15 @@ dialog p{font-weight:400}
 <button id="go"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8L5 11V14L8 17M16 8L19 11V14L16 17M5 5L1 9V16L5 20M19 5L23 9V16L19 20M11 11H13V14H11Z"/></svg>Connect</button><button id="stop" type="button" hidden>Disconnect</button></div></div>
 </form>
 <div id="diag">
-<h3 id="network-heading">Network</h3>
 <details id="network-details" open><summary>Network</summary><div id="network-content">
 <dl><dt>Server</dt><dd id="srv">Starting</dd><dt>Link</dt><dd id="ice">Idle</dd><dt>Route</dt><dd id="route">--</dd><dt>RTT</dt><dd id="rtt">--</dd></dl>
 <button id="retry" hidden>Retry server</button>
 </div></details>
 </div>
+<section id="contacts">
+<details id="contact-details" open><summary>Contacts <span id="contact-count">0</span></summary>
+<div class="contact-body"><button id="add-contact" type="button">+ Add contact</button><div id="contact-list"></div><p id="contact-empty">No saved contacts.</p></div></details>
+</section>
 </section>
 <section class="panel" id="main">
 <h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4H21V17H10L5 21V17H3ZM7 9H17M7 12H14"/></svg>Message channel</h2>
@@ -416,10 +416,7 @@ dialog p{font-weight:400}
 <canvas id="wave" width="360" height="180" aria-label="Round trip time"></canvas></div>
 
 </section>
-<section class="panel" id="contacts">
-<details id="contact-details" open><summary>Contacts <span id="contact-count">0</span></summary>
-<div class="contact-body"><button id="add-contact" type="button">+ Add contact</button><div id="contact-list"></div><p id="contact-empty">No saved contacts.</p></div></details>
-</section></aside>
+</aside>
 </div>
 <dialog id="identity-dialog"><h2>Permanent QR</h2><p>Let someone scan this with their phone camera to save you as a contact.</p><canvas id="identity-qr" aria-label="Public identity QR code"></canvas><p id="identity-fingerprint"></p><button id="copy-identity">Copy contact link</button><p class="identity-hint">Your private key stays in this browser. Clearing site data may permanently erase your identity.</p><form method="dialog"><button>Close</button></form></dialog>
 <dialog id="contact-dialog"><h2>Add contact</h2><form id="contact-form"><label for="contact-name">Name</label><input id="contact-name" maxlength="48" required placeholder="Contact name"><label for="contact-key">Public identity / link</label><textarea id="contact-key" required maxlength="2048" placeholder="Paste contact link or public key"></textarea><p class="identity-hint">Scan a contact QR with your phone camera to open this form automatically.</p><p id="contact-error" role="alert"></p><button id="save-contact">Save contact</button><button type="button" id="cancel-contact">Cancel</button></form></dialog>
