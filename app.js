@@ -487,7 +487,6 @@ async function startIdentityUI(){
   };
   const mobile=matchMedia("(max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
   function reposition(){
-    (mobile.matches?$("conn"):$("right-rail")).append($("contacts"));
     $("contact-details").open=!mobile.matches;
     $("network-details").open=!mobile.matches;
   }
