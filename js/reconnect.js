@@ -67,14 +67,14 @@ function recoveryCandidate(c){
   const r=recovery;
   if(!r||!r.incoming||Date.now()>=r.until||r.auth!==!!c.auth||r.local!==!!c.local)return false;
   if(r.auth?r.remoteId!==c.remoteId:r.name!==c.name)return false;
-  Object.assign(c,{resuming:true,resumeKey:r.key,expectedPub:r.pub,modern:true});
+  Object.assign(c,{resuming:true,resumeKey:r.key,expectedPub:r.pub,modern:true,fileBudget:r.fileBudget});
   return true;
 }
 function lost(c,why){
   if(conn!==c)return;
   if(!shuttingDown&&!recovery&&c.accepted&&c.resumeKey){
     recovery={name:c.auth?senderName(c):c.name,remoteId:c.remoteId,auth:!!c.auth,pub:c.remoteHello?.pub,
-      incoming:!!c.incoming,local:!!c.local,key:c.resumeKey,until:Date.now()+RESUME_MS,attempt:0};
+      incoming:!!c.incoming,local:!!c.local,key:c.resumeKey,fileBudget:c.fileBudget,until:Date.now()+RESUME_MS,attempt:0};
   }
   if(!recovery||(!c.resuming&&!c.accepted))return drop(c,why);
   drop(c,c.accepted?"Link interrupted. Attempting to reconnect.":why,true);
@@ -94,7 +94,7 @@ function attemptRecovery(r){
   if(Date.now()>=r.until)return scheduleRecovery();
   if(!r.local&&(!peer?.open||peer.disconnected)){r.attempt++;scheduleRecovery();return}
   const c={name:r.name,remoteId:r.remoteId,auth:r.auth,expectedPub:r.pub,local:r.local,
-    modern:true,resuming:true,resumeKey:r.key,close(){}};
+    modern:true,resuming:true,resumeKey:r.key,fileBudget:r.fileBudget,close(){}};
   r.attempt++;
   if(r.local){c.id=resumeRandom();c.seeking=true;reserve(c);signal(c,"resume-find");return}
   reserve(c);

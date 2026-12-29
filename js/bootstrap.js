@@ -8,6 +8,26 @@ $("open").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.prevent
 $("back").onclick = () => view(false);
 
 $("help").onclick=()=>{GN.refresh();$("guide").showModal()};
+function turnStatus(message=""){
+  $("turn-status").textContent=message||(privateTurn?"Private TURN configured for this tab.":"Using default ICE servers.");
+}
+$("turn-setup").onclick=()=>{
+  if(busyLink()||modeChanging)return notice("Disconnect before changing TURN settings.");
+  $("guide").close();turnStatus();$("turn-dialog").showModal();
+};
+function clearTurnFields(){ $("turn-user").value="";$("turn-password").value=""; }
+$("turn-dialog").addEventListener("close",clearTurnFields);
+$("turn-close").onclick=()=>$("turn-dialog").close();
+$("turn-form").onsubmit=e=>{
+  e.preventDefault();if(busyLink()||modeChanging)return turnStatus("Disconnect before changing TURN settings.");
+  const username=$("turn-user").value,credential=$("turn-password").value,region=$("turn-region").value;
+  try{GLRelay.meteredServers(username,credential,region)}catch{return turnStatus("Enter valid TURN username and password.")}
+  privateTurn={username,credential,region};clearTurnFields();$("turn-dialog").close();boot();notice("Private TURN enabled. Wait for Server Online.");
+};
+$("turn-clear").onclick=()=>{
+  if(busyLink()||modeChanging)return turnStatus("Disconnect before changing TURN settings.");
+  privateTurn=null;clearTurnFields();$("turn-dialog").close();boot();notice("Private TURN cleared.");
+};
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("credits").hidden)view(false)});
 if(window.visualViewport)visualViewport.onresize=()=>{
   if(visualViewport.scale!==1)return;const h=visualViewport.height;document.body.style.height=h+"px";

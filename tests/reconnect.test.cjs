@@ -38,3 +38,12 @@ test('local channel recovery binds session identifiers',async()=>{
  c.b={...c.a,id:'two'};
  assert.notEqual(await vm.runInContext('resumeProof(a,"receiver")',c),await vm.runInContext('resumeProof(b,"receiver")',c));
 });
+test('automatic receiver recovery preserves the same file budget object',()=>{
+ const c=load();vm.runInContext(source,c);
+ c.budget={remaining:9_000_000};
+ c.r={incoming:true,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',pub:'public',key:'ab'.repeat(32),local:false,fileBudget:c.budget};
+ c.candidate={auth:true,remoteId:'gl2-abc',incoming:true,local:false};
+ vm.runInContext('recovery=r',c);
+ assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),true);
+ assert.equal(c.candidate.fileBudget,c.budget);
+});

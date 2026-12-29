@@ -33,6 +33,11 @@ A two-person browser chat and peer-to-peer file sharing app with a retro termina
 
 The temporary code changes when the page is refreshed. The permanent identity is retained in browser storage. Refreshing also clears the displayed messages.
 
+## TURN testing (dev)
+In both dev browsers, open Help → TURN setup (dev). Enter your Metered TURN username and password (not the account API secret), select your credential's region, and apply. The page registers again using the same mode; wait for Server Online. The credentials live only in page memory and are cleared on reload or by Clear. Never commit credentials to this repository.
+
+The selected WebRTC route is shown in Network. Direct and local routes allow up to 200 MB per file; a relayed or unverified route uses a combined 20 MB (decimal) file budget across both directions, with no file-count limit. A file's full declared size is reserved when accepted, including cancelled transfers. Declined offers do not consume the budget. The budget is retained during automatic session recovery, and once a relay has been used the session remains restricted. Earlier accepted files in that same session count toward the budget if the route later becomes relayed or unknown. A new manually established chat starts a new session. These client-side limits do not enforce a provider-wide quota or protect against credential abuse. Use the dev setup only for controlled testing.
+
 ## Run locally
 
 Clone or download the complete project and serve its root from a local web server. For example, with Python installed, run this command in the folder containing `index.html`:

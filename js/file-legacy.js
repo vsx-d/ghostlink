@@ -9,12 +9,15 @@ const encode=b=>{const a=new Uint8Array(b);return typeof a.toBase64==="function"
 const decode=s=>{if(typeof Uint8Array.fromBase64==="function")return Uint8Array.fromBase64(s);
  const raw=atob(s),a=new Uint8Array(raw.length);for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i);return a};
 const makeId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
-function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
+function create({send,change=()=>{},notify=()=>{},now=()=>Date.now(),accounting=null}){
  let connection=null,supported=false,peerLimit=50_000_000,active=null,result=null,clock=null;
+ const availableBytes=()=>accounting?.remaining()??LIMIT;
+ const maxFile=()=>Math.min(peerLimit,availableBytes());
+ const reserve=s=>!accounting||accounting.reserve(s.id,s.size);
  function view(){
   const s=active||result;
   const elapsed=s?.started?Math.max(0.25,(now()-s.started)/1000):0;
-  return {available:!!connection&&supported&&!active&&!result?.blob,connected:!!connection,supported,max:Math.min(LIMIT,peerLimit),
+  return {available:!!connection&&supported&&!active&&!result?.blob&&availableBytes()>0,connected:!!connection,supported,max:maxFile(),
     state:s?{id:s.id,name:s.name,size:s.size,bytes:s.bytes,phase:s.phase,direction:s.direction,
       rate:elapsed?s.bytes/elapsed:0,blob:s.blob||null,reason:s.reason||""}:null};
  }
@@ -48,14 +51,16 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
  }
  function accept(){
   const s=active;if(s?.phase!=="incoming")return;
+  if(!reserve(s)){safeWire({gl:"file-decline",id:s.id});return finish(s,"declined","Relay session file budget reached.")}
   s.phase="receiving";s.started=now();s.chunks=new Array(s.total);touch(s);emit();
   if(!safeWire({gl:"file-accept",id:s.id}))return finish(s,"failed","Connection closed.");
   if(!s.total)completeReceive(s);
  }
  function offer(file){
+  if(availableBytes()===0)return notify("Relay session file budget reached.");
   if(!connection||!supported||active||result?.blob)return notify("File sharing is unavailable or busy.");
   if(!file||!Number.isSafeInteger(file.size)||file.size<0||file.size>LIMIT)return notify("Maximum file size: 200 MB.");
-  if(file.size>peerLimit)return notify("This peer accepts a maximum of "+Math.floor(peerLimit/1e6)+" MB.");
+  if(file.size>maxFile())return notify("This peer or remaining session budget accepts a maximum of "+(maxFile()/1e6).toFixed(maxFile()%1e6?2:0)+" MB.");
   const s=active={id:makeId(),name:safeName(file.name),size:file.size,bytes:0,total:Math.ceil(file.size/CHUNK),file,
     phase:"offered",direction:"out",inflight:new Map(),next:0,pumping:false,started:0};
   result=null;touch(s);emit();
@@ -88,7 +93,7 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
   if(d.gl==="file-cap"&&d.v===1){supported=true;peerLimit=Number.isSafeInteger(d.max)&&d.max>0?Math.min(LIMIT,d.max):50_000_000;emit();return true}
   if(!supported||!idOk(d.id))return true;
   if(d.gl==="file-offer"){
-   if(active||result?.blob||!Number.isSafeInteger(d.size)||d.size<0||d.size>LIMIT||typeof d.name!=="string"||d.name.length>180){
+   if(active||result?.blob||!Number.isSafeInteger(d.size)||d.size<0||d.size>availableBytes()||availableBytes()===0||typeof d.name!=="string"||d.name.length>180){
     safeWire({gl:"file-decline",id:d.id});return true;
    }
    result=null;active={id:d.id,name:safeName(d.name),size:d.size,total:Math.ceil(d.size/CHUNK),bytes:0,
@@ -97,7 +102,7 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
   const s=active;if(s?.id!==d.id)return true;
   if(d.gl==="file-cancel")finish(s,"cancelled","Peer cancelled transfer.");
   else if(d.gl==="file-decline"&&s.phase==="offered")finish(s,"declined","Peer declined file.");
-  else if(d.gl==="file-accept"&&s.phase==="offered"){s.phase="sending";s.started=now();touch(s);emit();pump(s)}
+  else if(d.gl==="file-accept"&&s.phase==="offered"){if(!reserve(s)){safeWire({gl:"file-cancel",id:s.id});return finish(s,"cancelled","Relay session file budget reached.")}s.phase="sending";s.started=now();touch(s);emit();pump(s)}
   else if(d.gl==="file-chunk"&&s.phase==="receiving"){
    const seq=d.seq;
    if(!Number.isSafeInteger(seq)||seq<0||seq>=s.total||typeof d.data!=="string"||d.data.length>4*Math.ceil(CHUNK/3)){
@@ -119,7 +124,14 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
   }
   return true;
  }
- return {connect,disconnect,offer,accept,decline,cancel,dismiss,message,view};
+ function enforceLimit(){
+  const s=active;if(!s)return;
+  if((["offered","incoming"].includes(s.phase)&&(s.size>availableBytes()||availableBytes()===0))||
+   (["sending","receiving"].includes(s.phase)&&accounting?.overBudget())){
+   safeWire({gl:"file-cancel",id:s.id});finish(s,"cancelled","Relay session file budget reached.");
+  }
+ }
+ return {connect,disconnect,offer,accept,decline,cancel,dismiss,message,view,enforceLimit};
 }
 const api={create,LIMIT,CHUNK,safeName};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.GLFilesLegacy=api;

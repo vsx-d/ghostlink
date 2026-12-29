@@ -1,6 +1,8 @@
 # Changelog
 
 ## 3.1.0 (development)
+- Private, in-memory Metered TURN configuration for testing; direct ICE preferred.
+- Shared 20 MB cumulative file budget for relayed or unverified routes; reservations survive automatic reconnection. Direct-only connections retain 200 MB per file.
 - Bounded automatic recovery of previously accepted sessions with fresh transport-bound HMAC proofs and permanent identity re-verification.
 - Independent signaling retry, heartbeat detection, explicit disconnect and cancel.
 - Opt-in private notifications for incoming requests, messages and file offers while open.

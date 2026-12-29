@@ -1,7 +1,9 @@
 // Retain the bundled PeerJS servers, and allow TCP to the same TURN hosts
 // for clients whose mobile network blocks UDP. Do not mutate PeerJS defaults.
+let privateTurn=null;
 function peerOptions(){
   const base=window.peerjs?.util?.defaultConfig;
+  if(privateTurn)return {secure:true,config:{...base,iceServers:GLRelay.meteredServers(privateTurn.username,privateTurn.credential,privateTurn.region),iceTransportPolicy:"all"}};
   if(!base?.iceServers)return {secure:true};
   const iceServers=base.iceServers.map(server=>{
     const urls=[].concat(server.urls);
@@ -46,6 +48,7 @@ function ready(c){
   clearRecovery();notice("");
   add((c.resuming?"Reconnected to ":"Connected to ")+c.name+".");terminalFiles.connect(c);offerRecovery(c);ui();
   $("route").textContent=c.local?"Local":"Checking";
+  refreshFileRoute(c);
   if(!matchMedia("(pointer: coarse)").matches)$("text").focus();
 }
 function deliver(c,d){
@@ -71,7 +74,7 @@ function reserve(c){
 }
 function showRequest(c){
   if(conn!==c)return;
-  $("guide").close();updateRequestName(c);$("request").showModal();GN.alert("request");
+  $("guide").close();$("turn-dialog").close();updateRequestName(c);$("request").showModal();GN.alert("request");
 }
 async function handleAuth(c,d){
   if(conn!==c)return;
@@ -128,12 +131,14 @@ $("permanent-stop").onclick=$("stop").onclick;
 function attachRemote(raw,c){
   c.close=()=>{raw.close();if(raw.peerConnection?.connectionState!=="closed")raw.peerConnection?.close()};c.send=d=>raw.send(d);
   c.pc=raw.peerConnection;
-  if(c.auth&&c.pc){
+  if(c.pc){
     c.pc.addEventListener?.("icecandidate",event=>{
       if(event.candidate?.type==="relay")c.hasRelay=true;
     });
     c.pc.addEventListener?.("iceconnectionstatechange",()=>{
-      if(conn!==c||c.open)return;
+      if(conn!==c)return;
+      if(c.accepted){refreshFileRoute(c);return}
+      if(c.open)return;
       const state=c.pc.iceConnectionState;
       if(state==="checking")linkStage(c,"Checking direct and relay routes…");
       if(state==="connected"||state==="completed")linkStage(c,"Opening the secure data channel…");
