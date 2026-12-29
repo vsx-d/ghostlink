@@ -51,6 +51,9 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Real two-tab notifications
         run: xvfb-run -a python -u tests/notification_tabs.py
+      - name: Mobile Connection disclosure
+        if: always() && !cancelled()
+        run: python -u tests/mobile_connection.py
 
   cross-host:
     runs-on: ubuntu-latest

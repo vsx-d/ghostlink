@@ -26,6 +26,8 @@ A two-person browser chat and peer-to-peer file sharing app with a retro termina
 
 ## Start chatting
 
+On mobile, tap the Connection heading to collapse or expand its controls without interrupting your active chat. The desktop panel remains expanded.
+
 1. Open GHOSTLINK in a browser on both devices.
 2. Share one person's local code privately with the other person.
 3. Enter that code in **Remote code** and select **Connect**.

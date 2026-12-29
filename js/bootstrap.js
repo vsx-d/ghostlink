@@ -7,6 +7,21 @@ $("open").onclick = () => view(true);
 $("open").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); view(true); } };
 $("back").onclick = () => view(false);
 
+// Mobile-only collapse state is independent of the active connection.
+const connectionMobile=matchMedia("(max-width:780px), (orientation:portrait) and (pointer:coarse), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
+let connectionMinimized=false;
+function syncConnectionPanel(){
+  const minimized=connectionMobile.matches&&connectionMinimized;
+  $("conn").dataset.collapsed=String(minimized);
+  const toggle=$("connection-toggle"), label=minimized?"Expand connection":"Minimize connection";
+  toggle.setAttribute("aria-expanded",String(!minimized));
+  toggle.setAttribute("aria-label",label);toggle.title=label;
+  if(minimized)$("conn").scrollTop=0;
+}
+$("connection-toggle").onclick=()=>{if(!connectionMobile.matches)return;connectionMinimized=!connectionMinimized;syncConnectionPanel()};
+connectionMobile.addEventListener("change",syncConnectionPanel);
+syncConnectionPanel();
+
 $("help").onclick=()=>{GN.refresh();$("guide").showModal()};
 function turnStatus(message=""){
   $("turn-status").textContent=message||(privateTurn?"Private TURN configured for this tab.":"Using default ICE servers.");
