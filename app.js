@@ -6,6 +6,19 @@ const newCode = () => words[random(words.length)] + (1000+random(9000));
 let short = newCode(), peer, conn, since=0, tx=0, rx=0, timer, alertTimer, serverTimer, bus;
 let mode="temporary", identity=null, modeChanging=false, contacts=[];
 const GI=window.GLIdentity;
+const presenceSession=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
+let pendingImport=null;
+function senderName(c=conn){
+  if(!c)return "Unknown";
+  if(c.auth)return contacts.find(x=>x.pub===c.remoteHello?.pub)?.name||c.remoteId?.slice(4,16)||"Unknown";
+  return c.name||"Unknown";
+}
+function updateRequestName(c=conn){
+  if(!c)return;
+  if(c.auth&&c.verified)c.name=senderName(c)+" [verified key]";
+  $("caller").textContent=c.name;
+  $("request-save").hidden=!(c.incoming&&c.auth&&c.verified&&!contacts.some(x=>x.pub===c.remoteHello?.pub));
+}
 const permanentId = id => /^gl2-[a-f0-9]{64}$/.test(id);
 const routeId=()=>mode==="permanent"?identity?.id:PREFIX+short;
 const stamp = () => new Date().toTimeString().slice(0,8);
@@ -20,7 +33,7 @@ function notice(s) {
 function add(text,kind="sys") {
   const log=$("log"), p=document.createElement("p"), head=document.createElement("small"), body=document.createElement("span");
   p.className="msg "+kind;
-  head.textContent = "["+stamp()+"] "+({in:"REMOTE",out:"LOCAL",sys:"SYSTEM"})[kind];
+  head.textContent = "["+stamp()+"] "+({in:senderName(),out:"LOCAL",sys:"SYSTEM"})[kind];
   body.textContent=text;
   p.append(head,body);log.append(p);
   if(log.childElementCount>400)log.firstChild.remove();
@@ -43,6 +56,7 @@ function ui(){
   $("ice").textContent=linked()?"Active":conn?"Linking":"Idle";
   $("srv").classList.toggle("online",!!online);
   $("retry").hidden=online||$("srv").textContent==="Starting";
+  GLPresence.setContext({online:!!online,identity:mode==="permanent"?identity:null,session:presenceSession,connectedId:linked()&&conn.auth?conn.remoteId:null});
 }
 function drop(c,why) {
   if(!c || conn!==c)return;
@@ -81,7 +95,7 @@ function reserve(c){
 }
 function showRequest(c){
   if(conn!==c)return;
-  $("guide").close();$("caller").textContent=c.name;$("request").showModal();
+  $("guide").close();updateRequestName(c);$("request").showModal();
 }
 async function handleAuth(c,d){
   if(conn!==c)return;
@@ -97,8 +111,7 @@ async function handleAuth(c,d){
     if(c.verified||!c.remoteHello||!await GI.verify(c.hello,c.remoteHello,c.pc,d.sig))throw Error("Invalid identity proof");
     if(conn!==c)return;
     c.verified=true;
-    const contact=contacts.find(x=>x.pub===c.remoteHello.pub);
-    c.name=(contact?.name||"Unknown contact "+c.remoteId.slice(4,16))+" [verified key]";
+    c.name=senderName(c)+" [verified key]";
     if(c.incoming)showRequest(c);
     return;
   }
@@ -306,7 +319,7 @@ if(window.visualViewport)visualViewport.onresize=()=>{
   document.body.classList.toggle("kb",h<500&&document.activeElement===$("text"));
   $("log").scrollTop=$("log").scrollHeight;
 };
-window.addEventListener("pagehide",()=>{if(conn)drop(conn,"Link closed.");peer?.destroy()});
+window.addEventListener("pagehide",()=>{if(conn)drop(conn,"Link closed.");peer?.destroy();GLPresence.close()});
 window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
 $("tid").textContent="TRM-"+(100+random(900));$("clock").textContent=stamp();
 mirror();plot();ui();
@@ -397,6 +410,10 @@ function loadContacts(){
 }
 function saveContacts(next){
   localStorage.setItem(CONTACT_KEY,JSON.stringify(next));contacts=next;renderContacts();
+  if($("request").open)updateRequestName();
+}
+function paintPresence(el,state){
+  el.dataset.state=state;el.textContent=({online:"Online",offline:"Offline",checking:"Checking",unknown:"Unknown"})[state]||"Unknown";
 }
 function renderContacts(){
   const list=$("contact-list");list.replaceChildren();
@@ -406,13 +423,16 @@ function renderContacts(){
     const row=document.createElement("div"), name=document.createElement("strong"), key=document.createElement("small"), actions=document.createElement("div");
     row.className="contact-row";actions.className="contact-actions";
     name.textContent=item.name;key.textContent=item.id.slice(4,20);
+    const head=document.createElement("div"),status=document.createElement("span");
+    head.className="contact-head";status.className="contact-presence";status.dataset.presenceId=item.id;
+    paintPresence(status,GLPresence.state(item.id));head.append(name,status);
     const button=(text,handler,cls)=>{const b=document.createElement("button");b.type="button";b.textContent=text;b.onclick=handler;if(cls)b.className=cls;actions.append(b)};
     button("Connect",()=>connectContact(item),"contact-connect");
     button("Edit",()=>openContact(item.pub,item.name));
     button("Remove",()=>{if(confirm("Remove "+item.name+" from your contacts?"))try{saveContacts(contacts.filter(c=>c.pub!==item.pub))}catch{notice("Could not save contacts.")}});
-    row.append(name,key,actions);list.append(row);
+    row.append(head,key,actions);list.append(row);
   }
-  ui();
+  GLPresence.setContacts(contacts);ui();
 }
 async function chooseMode(next){
   if(conn||modeChanging)return false;
@@ -455,30 +475,53 @@ function openContact(pub="",name="",imported=false){
   if(!$("contact-dialog").open)$("contact-dialog").showModal();
   if(imported)$("contact-name").focus();
 }
-// Opening a contact QR link is an explicit import. Validate the key and
-// store it before asking for a name. This never dials or accepts a peer.
+// Import only after explicit consent; saving never opens a chat connection.
+async function validateContact(value){
+  const pub=GI.parse(value),id=await GI.idFor(pub);
+  const own=identity?.pub||await GI.storedPublicKey().catch(()=>null);
+  if(own===pub)throw Error("This is your own public identity.");
+  return {pub,id};
+}
+async function showImportOffer(value){
+  const item=await validateContact(value);
+  pendingImport=item;
+  const existing=loadContacts().find(c=>c.pub===item.pub);
+  $("import-id").textContent=(existing?existing.name+" / ":"")+"Public ID: "+item.id.slice(4,20);
+  $("import-status").textContent="Save this identity locally, or copy its public code.";
+  if(!$("import-dialog").open)$("import-dialog").showModal();
+}
+async function saveAndName(value){
+  const {pub,id}=await validateContact(value);
+  contacts=loadContacts();
+  const existing=contacts.find(c=>c.pub===pub);
+  if(!existing){
+    if(contacts.length>=200)throw Error("Contact limit reached.");
+    saveContacts([...contacts,{pub,id,name:"Unnamed "+id.slice(4,12)}]);
+  }else renderContacts();
+  $("contact-details").open=true;
+  if($("import-dialog").open)$("import-dialog").close();
+  openContact(pub,existing?.name||"",true);
+}
+async function copyPublicCode(value,message="Public code copied."){
+  try{await navigator.clipboard.writeText(value);notice(message)}
+  catch{prompt("Copy this public code:",value)}
+}
 async function consumeContactLink(){
   const hash=location.hash;
   if(!hash.startsWith("#contact="))return;
-  try{
-    const pub=GI.parse(hash),id=await GI.idFor(pub);
-    if(location.hash!==hash)return;
-    const own=identity?.pub||await GI.storedPublicKey().catch(()=>null);
-    if(location.hash!==hash)return;
-    if(own===pub)throw Error("This is your own public identity.");
-    contacts=loadContacts();
-    const existing=contacts.find(c=>c.pub===pub);
-    if(!existing){
-      if(contacts.length>=200)throw Error("Contact limit reached.");
-      saveContacts([...contacts,{pub,id,name:"Unnamed "+id.slice(4,12)}]);
-    }else renderContacts();
-    $("contact-details").open=true;
-    openContact(pub,existing?.name||"",true);
-    notice(existing?"Contact already saved. You can update its name.":"Contact saved locally. Add a name or choose Later.");
-  }catch(e){notice(e.message||"Invalid contact QR.")}
+  try{await showImportOffer(hash)}
+  catch(e){notice(e.message||"Invalid contact QR.")}
   finally{if(location.hash===hash)try{history.replaceState(null,"",location.href.split("#")[0])}catch{}}
 }
 async function startIdentityUI(){
+  GLPresence.onChange((id,state)=>{for(const el of document.querySelectorAll("[data-presence-id]"))if(el.dataset.presenceId===id)paintPresence(el,state)});
+  $("contact-details").addEventListener("toggle",()=>GLPresence.setExpanded($("contact-details").open));
+  GLScanner.init(showImportOffer);
+  $("import-save").onclick=async()=>{if(!pendingImport)return;const item=pendingImport;$("import-save").disabled=true;try{await saveAndName(item.pub)}catch(e){$("import-status").textContent=e.message||"Could not save contact."}finally{$("import-save").disabled=false}};
+  $("import-copy").onclick=()=>{if(pendingImport)copyPublicCode(pendingImport.pub)};
+  $("import-cancel").onclick=()=>$("import-dialog").close();
+  $("request-save").onclick=async()=>{const c=conn;if(!c?.verified||!c.incoming)return;$("request-save").disabled=true;try{await saveAndName(c.remoteHello.pub)}catch(e){notice(e.message||"Could not save contact.")}finally{$("request-save").disabled=false}};
+  if(!/^https?:$/.test(location.protocol))$("qr-intro").textContent="Scan to visit the hosted GHOSTLINK. Until this version is published there, use the in-app scanner or copy the public code.";
   contacts=loadContacts();renderContacts();
   $("temporary-mode").onclick=()=>chooseMode("temporary");
   $("permanent-mode").onclick=()=>chooseMode("permanent");
@@ -488,7 +531,8 @@ async function startIdentityUI(){
     e.preventDefault();
     $("save-contact").disabled=true;
     try{
-      const pub=GI.parse($("contact-key").value), id=await GI.idFor(pub), name=$("contact-name").value.trim();
+      const {pub,id}=await validateContact($("contact-key").value), name=$("contact-name").value.trim();
+      contacts=loadContacts();
       if(!name)throw Error("Enter a contact name.");
       if(identity?.pub===pub)throw Error("This is your own public identity.");
       if(contacts.length>=200&&!contacts.some(c=>c.pub===pub))throw Error("Contact limit reached.");
@@ -510,12 +554,13 @@ async function startIdentityUI(){
     try{await navigator.clipboard.writeText(GI.contactURL(identity.pub));$("copy-identity").textContent="Copied";setTimeout(()=>$("copy-identity").textContent="Copy contact link",1500)}
     catch{prompt("Copy this public contact link:",GI.contactURL(identity.pub))}
   };
+  $("copy-code").onclick=()=>{if(identity)copyPublicCode(identity.pub)};
   const mobile=matchMedia("(max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
   function reposition(){
     $("contact-details").open=!mobile.matches;
     $("network-details").open=!mobile.matches;
   }
-  mobile.addEventListener("change",reposition);reposition();
+  mobile.addEventListener("change",reposition);reposition();GLPresence.setExpanded($("contact-details").open);
   window.addEventListener("hashchange",consumeContactLink);
   window.addEventListener("storage",e=>{if(e.key===CONTACT_KEY){contacts=loadContacts();renderContacts()}});
   let saved;try{saved=localStorage.getItem(MODE_KEY)}catch{}

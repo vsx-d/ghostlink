@@ -25,7 +25,7 @@ async def relay(req):
             data=json.loads(msg.data)
             target=PEERS.get(data['to'])
             if target: await target.send_json({**data,'from':ident})
-            else: await ws.send_json({'kind':'unavailable'})
+            else: await ws.send_json({'kind':'unavailable','peer':data['to']})
     finally:
         if PEERS.get(ident)==ws: del PEERS[ident]
     return ws
@@ -33,7 +33,7 @@ async def relay(req):
 ADAPTER=r"""
 class E { constructor(){this.e={}} on(k,f){(this.e[k]??=[]).push(f);return this} once(k,f){let g=(...a)=>{this.e[k]=this.e[k].filter(x=>x!==g);f(...a)};return this.on(k,g)} emit(k,...a){for(const f of this.e[k]||[])f(...a)} }
 class Raw extends E {
- constructor(owner,remote){super();this.owner=owner;this.peer=remote;this.peerConnection=new RTCPeerConnection();this.peerConnection.onicecandidate=e=>{if(e.candidate)owner.signal(remote,'ice',e.candidate.toJSON())};this.ice=[];this.peerConnection.ondatachannel=e=>this.channel(e.channel)}
+ constructor(owner,remote,label=''){super();this.owner=owner;this.peer=remote;this.label=label;this.peerConnection=new RTCPeerConnection();this.peerConnection.onicecandidate=e=>{if(e.candidate)owner.signal(remote,'ice',e.candidate.toJSON())};this.ice=[];this.peerConnection.ondatachannel=e=>this.channel(e.channel)}
  channel(ch){this.ch=ch;ch.onopen=()=>this.emit('open');ch.onmessage=e=>this.emit('data',JSON.parse(e.data));ch.onclose=()=>this.emit('close')}
  send(d){this.ch.send(JSON.stringify(d))}
  close(){this.ch?.close();this.peerConnection.close()}
@@ -44,15 +44,15 @@ window.Peer=class extends E {
  constructor(id){super();this.id=id;this.raw={};this.open=false;this.disconnected=false;this.ws=new WebSocket('ws://'+location.host+'/relay?id='+id);
  this.ws.onmessage=async e=>{let m=JSON.parse(e.data);if(m.kind==='registered'){this.open=true;return this.emit('open')}
  if(m.kind==='taken')return this.emit('error',{type:'unavailable-id'});
- if(m.kind==='unavailable')return this.emit('error',{type:'peer-unavailable'});
+ if(m.kind==='unavailable')return this.emit('error',{type:'peer-unavailable',peer:m.peer});
  let r=this.raw[m.from];
- if(m.kind==='offer'){r=this.raw[m.from]=new Raw(this,m.from);this.emit('connection',r);await r.remote(m.data);await r.peerConnection.setLocalDescription(await r.peerConnection.createAnswer());this.signal(m.from,'answer',r.peerConnection.localDescription.toJSON())}
+ if(m.kind==='offer'){r=this.raw[m.from]=new Raw(this,m.from,m.data.label);this.emit('connection',r);await r.remote(m.data.description);await r.peerConnection.setLocalDescription(await r.peerConnection.createAnswer());this.signal(m.from,'answer',r.peerConnection.localDescription.toJSON())}
  else if(m.kind==='answer')await r.remote(m.data);
  else if(m.kind==='ice'&&r)await r.iceAdd(m.data);
  };
  }
  signal(to,kind,data){this.ws.send(JSON.stringify({to,kind,data}))}
- connect(to){let r=this.raw[to]=new Raw(this,to);r.channel(r.peerConnection.createDataChannel('chat'));(async()=>{await r.peerConnection.setLocalDescription(await r.peerConnection.createOffer());this.signal(to,'offer',r.peerConnection.localDescription.toJSON())})();return r}
+ connect(to,opts={}){let r=this.raw[to]=new Raw(this,to,opts.label||'');r.channel(r.peerConnection.createDataChannel('chat'));(async()=>{await r.peerConnection.setLocalDescription(await r.peerConnection.createOffer());this.signal(to,'offer',{description:r.peerConnection.localDescription.toJSON(),label:r.label})})();return r}
  destroy(){this.disconnected=true;this.open=false;this.ws.close();for(let r of Object.values(this.raw))r.close()}
 }
 """
@@ -97,7 +97,7 @@ async def main():
         await b.locator('#accept').click(timeout=15000)
         await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
-        await b.get_by_text('temporary test',exact=True).wait_for();print('PASS: temporary chat',flush=True)
+        await b.get_by_text('temporary test',exact=True).wait_for();assert await a.locator('#me').inner_text() in await b.locator('.msg.in small').inner_text();print('PASS: temporary chat',flush=True)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Permanent identities: share link, save, reconnect, verify, message.
@@ -117,10 +117,21 @@ async def main():
             print('PASS: rendered QR independently decoded',flush=True)
         except ImportError:
             print('QR decoder unavailable; canvas size checked only',flush=True)
+        png=await b.locator('#identity-qr').evaluate('(c)=>c.toDataURL()')
         await b.locator('#identity-dialog form button').click()
-        # Opening an actual QR link on a new page saves before the name prompt.
+        import base64
+        await a.locator('#scan-qr').click()
+        await a.locator('#scanner-file').set_input_files({'name':'contact.png','mimeType':'image/png','buffer':base64.b64decode(png.split(',')[1])})
+        await a.locator('#import-dialog[open]').wait_for()
+        assert await a.locator('#contact-count').text_content()=='0'
+        await a.locator('#import-cancel').click()
+        print('PASS: local QR image scan, explicit cancel',flush=True)
+        # QR link asks for consent before saving; then optional naming.
         link=await b.evaluate("(pub)=>GLIdentity.contactURL(pub)",key)
         await a.goto(link)
+        await a.locator('#import-dialog[open]').wait_for()
+        assert await a.locator('#contact-count').text_content()=='0'
+        await a.locator('#import-save').click()
         await a.locator('#contact-dialog[open]').wait_for()
         assert await a.locator('#contact-dialog-title').text_content()=='Name contact'
         assert not await a.locator('#contact-key-fields').is_visible()
@@ -130,6 +141,8 @@ async def main():
         assert await a.locator('#contact-count').text_content()=='1'
         # Reopening the same link must not duplicate the contact.
         await a.goto(link)
+        await a.locator('#import-dialog[open]').wait_for()
+        await a.locator('#import-save').click()
         await a.locator('#contact-dialog[open]').wait_for()
         assert await a.locator('#contact-count').text_content()=='1'
         await a.locator('#contact-name').fill('Bob')
@@ -137,6 +150,8 @@ async def main():
         await a.get_by_text('Bob',exact=True).wait_for()
         # A subsequent scan preserves the saved name and still leaves one contact.
         await a.evaluate("(pub)=>location.hash='contact='+pub",key)
+        await a.locator('#import-dialog[open]').wait_for()
+        await a.locator('#import-save').click()
         await a.locator('#contact-dialog[open]').wait_for()
         assert await a.locator('#contact-name').input_value()=='Bob'
         await a.locator('#cancel-contact').click()
@@ -144,7 +159,7 @@ async def main():
         await a.evaluate("()=>location.hash='contact=invalid'")
         await a.wait_for_function("!location.hash")
         assert await a.locator('#contact-count').text_content()=='1'
-        print('PASS: QR link navigation, automatic contact saving, optional naming, deduplication and invalid-key rejection',flush=True)
+        print('PASS: QR link navigation, consensual contact saving, optional naming, deduplication and invalid-key rejection',flush=True)
         await a.reload()
         await a.wait_for_function("document.querySelector('#srv').textContent==='Online'")
         await a.get_by_text('Bob',exact=True).wait_for()
@@ -152,13 +167,28 @@ async def main():
         await b.wait_for_function("document.querySelector('#srv').textContent==='Online'")
         assert key==await b.evaluate("async()=> (await GLIdentity.identity()).pub")
         print('PASS: contact and non-extractable identity persist after reload',flush=True)
+        if not LIVE:
+            await a.locator('#contact-details summary').click()
+            await a.locator('#contact-details summary').click()
+            await a.locator('.contact-presence[data-state=online]').wait_for(timeout=20000)
+            assert not await b.locator('#request').is_visible()
+            print('PASS: authenticated quiet presence on dropdown',flush=True)
         await a.locator('.contact-connect').click()
+        await b.locator('#request-save').click(timeout=16000)
+        await b.locator('#contact-name').fill('Alice')
+        await b.locator('#save-contact').click()
+        assert await b.locator('#request').is_visible()
+        assert await b.locator('#status').text_content()=='Linking'
         await b.locator('#accept').click(timeout=16000)
         await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
         assert 'verified key' in await a.locator('#log').inner_text()
         await a.locator('#text').fill('persistent test');await a.locator('#send').click()
         await b.get_by_text('persistent test',exact=True).wait_for()
-        print('PASS: authenticated WebRTC message',flush=True)
+        assert 'Alice' in await b.locator('.msg.in small').inner_text()
+        await b.locator('#text').fill('reply');await b.locator('#send').click()
+        await a.get_by_text('reply',exact=True).wait_for()
+        assert 'Bob' in await a.locator('.msg.in small').inner_text()
+        print('PASS: saved sender names and authenticated WebRTC message',flush=True)
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Offline recipient: connect should fail cleanly, retaining the contact.

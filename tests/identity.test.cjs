@@ -42,3 +42,22 @@ test('contact link and QR generation',async()=>{
  const qr=new GLQR.QRCode(-1,GLQR.level);qr.addData(url);qr.make();
  assert.ok(qr.getModuleCount()>21);assert.equal(qr.isDark(0,0),true);
 });
+test('presence proof authenticates key, challenge and transport',async()=>{
+ const a=await key(),b=await key(),nonce=GI.presenceNonce();
+ const ap={localDescription:sdp('aa'),remoteDescription:sdp('bb')};
+ const bp={localDescription:sdp('bb'),remoteDescription:sdp('aa')};
+ const sig=await GI.presenceProof(a,nonce,ap);
+ assert.equal(await GI.verifyPresence(a.pub,nonce,bp,sig),true);
+ assert.equal(await GI.verifyPresence(b.pub,nonce,bp,sig),false);
+ assert.equal(await GI.verifyPresence(a.pub,GI.presenceNonce(),bp,sig),false);
+ assert.equal(await GI.verifyPresence(a.pub,nonce,{...bp,remoteDescription:sdp('cc')},sig),false);
+});
+test('bundled QR decoder reads a generated contact URL',async()=>{
+ const jsQR=require('../vendor/jsQR.js'),k=await key(),url=GI.contactURL(k.pub);
+ const qr=new GLQR.QRCode(-1,GLQR.level);qr.addData(url);qr.make();
+ const n=qr.getModuleCount(),scale=6,w=(n+8)*scale,rgba=new Uint8ClampedArray(w*w*4).fill(255);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))for(let dy=0;dy<scale;dy++)for(let dx=0;dx<scale;dx++){
+  const i=4*((y+4)*scale*w+dy*w+(x+4)*scale+dx);rgba[i]=rgba[i+1]=rgba[i+2]=0;
+ }
+ assert.equal(jsQR(rgba,w,w).data,url);
+});

@@ -67,6 +67,19 @@ window.GLIdentity = (() => {
     if(typeof sig!=="string"||!/^[A-Za-z0-9_-]{86}$/.test(sig))return false;
     return crypto.subtle.verify(sigAlgo,await publicKey(other.pub),un64(sig),transcript(other,own,fingerprints(pc.remoteDescription),fingerprints(pc.localDescription)));
   }
+  const presenceNonce=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+  const validPresenceNonce=n=>typeof n==="string"&&/^[A-Za-z0-9_-]{43}$/.test(n);
+  function presenceTranscript(pub,nonce,local,remote){
+    if(!validPresenceNonce(nonce))throw Error("Invalid presence nonce");
+    return enc.encode(JSON.stringify(["GHOSTLINK-presence-v1",pub,nonce,local,remote]));
+  }
+  async function presenceProof(identity,nonce,pc){
+    return b64(await crypto.subtle.sign(sigAlgo,identity.privateKey,presenceTranscript(identity.pub,nonce,fingerprints(pc.localDescription),fingerprints(pc.remoteDescription))));
+  }
+  async function verifyPresence(pub,nonce,pc,sig){
+    if(typeof sig!=="string"||!/^[A-Za-z0-9_-]{86}$/.test(sig))return false;
+    return crypto.subtle.verify(sigAlgo,await publicKey(pub),un64(sig),presenceTranscript(pub,nonce,fingerprints(pc.remoteDescription),fingerprints(pc.localDescription)));
+  }
   const contactURL=pub=>(/^https?:$/.test(location.protocol)||(!location.protocol&&/^https?:/.test(location.origin))
     ?location.origin+location.pathname:"https://vsx-d.github.io/ghostlink/")+"#contact="+pub;
   function parse(value){
@@ -76,5 +89,5 @@ window.GLIdentity = (() => {
     if(!pub)throw Error("Paste a GHOSTLINK contact link or public key.");
     return pub;
   }
-  return {identity,storedPublicKey,idFor,hello,proof,verify,contactURL,parse};
+  return {identity,storedPublicKey,idFor,hello,proof,verify,presenceNonce,validPresenceNonce,presenceProof,verifyPresence,contactURL,parse};
 })();
