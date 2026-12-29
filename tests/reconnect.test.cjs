@@ -47,3 +47,11 @@ test('automatic receiver recovery preserves the same file budget object',()=>{
  assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),true);
  assert.equal(c.candidate.fileBudget,c.budget);
 });
+test('cancel clears pending automatic retries and retains no consent',()=>{
+ const c=load();vm.runInContext(source,c);
+ c.events=[]; c.add=x=>c.events.push(x);
+ vm.runInContext('recovery={incoming:false,until:Date.now()+120000,attempt:0};scheduleRecovery();intentionalStop("Cancelled")',c);
+ assert.equal(vm.runInContext('recovery',c),null);
+ assert.equal(vm.runInContext('recoveryTimer',c),null);
+ assert.deepEqual(c.events,['Cancelled']);
+});

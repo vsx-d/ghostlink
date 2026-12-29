@@ -45,9 +45,10 @@ function ui(){
   $("code").hidden=$("remote-label").hidden=mode==="temporary"&&linked();
   $("remote-fields").dataset.linked=String(mode==="temporary"&&linked());
   $("permanent-stop").hidden=mode!=="permanent"||!busy;$("permanent-stop").textContent=busy&&!linked()?"Cancel":"Disconnect";
-  $("status").textContent=linked()?"Linked":recovery?"Retrying":conn?"Linking":"Standby";
+  $("status").textContent=linked()?"Linked":recovery?"Reconnecting":conn?"Linking":"Standby";
+  $("status").dataset.recovering=String(!!recovery&&!linked());
   document.body.classList.toggle("live",linked());
-  $("ice").textContent=linked()?"Active":recovery?"Retrying":conn?"Linking":"Idle";
+  $("ice").textContent=linked()?"Active":recovery?"Reconnecting":conn?"Linking":"Idle";
   $("srv").classList.toggle("online",!!online);
   $("retry").hidden=online||$("srv").textContent==="Starting";
   GLPresence.setContext({online:!!online,identity:mode==="permanent"?identity:null,session:presenceSession,connectedId:linked()&&conn.auth?conn.remoteId:null});

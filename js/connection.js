@@ -49,11 +49,12 @@ function ready(c){
   add((c.resuming?"Reconnected to ":"Connected to ")+c.name+".");terminalFiles.connect(c);offerRecovery(c);ui();
   $("route").textContent=c.local?"Local":"Checking";
   refreshFileRoute(c);
+  if(c.resuming)GN.alert("reconnected");
   if(!matchMedia("(pointer: coarse)").matches)$("text").focus();
 }
 function deliver(c,d){
   if(conn!==c)return;
-  if(d?.gl==="bye")return drop(c,"Peer disconnected.");
+  if(d?.gl==="bye"){if(c.resuming&&!c.accepted)return;return drop(c,"Peer disconnected.")}
   if(d?.gl==="decline")return c.resuming?lost(c,"Peer not ready for recovery."):drop(c,"Connection declined or busy.");
   if(typeof d?.gl==="string"&&d.gl.startsWith("resume-"))return resumeMessage(c,d);
   if(d?.gl==="accept" && !c.incoming&&!c.resuming)return ready(c);
@@ -137,7 +138,7 @@ function attachRemote(raw,c){
     });
     c.pc.addEventListener?.("iceconnectionstatechange",()=>{
       if(conn!==c)return;
-      if(c.accepted){refreshFileRoute(c);return}
+      if(c.accepted){if(c.pc.iceConnectionState==="failed")return lost(c,"Network route failed.");refreshFileRoute(c);return}
       if(c.open)return;
       const state=c.pc.iceConnectionState;
       if(state==="checking")linkStage(c,"Checking direct and relay routes…");

@@ -79,6 +79,7 @@
  #tid,time .icon,.remote label{display:none}
  #app header.panel{font-size:16px;gap:.55em}
  #status{gap:.28em}
+ #status[data-recovering="true"]{font-size:.78em;letter-spacing:0;white-space:nowrap}
 }
 @media(max-width:365px){
  #app header.panel{font-size:15px}

@@ -1,6 +1,6 @@
 // Local notifications only. Nothing is pushed to any notification server.
 const GN=(()=>{
-  const KEY="ghostlink.notifications.v1";let enabled=false,busy=false,active=new Map(),last=new Map();
+  const KEY="ghostlink.notifications.v1";let enabled=false,busy=false,active=new Map(),last=new Map(),transferEvents=new Set();
   try{enabled=localStorage.getItem(KEY)==="1"}catch{}
   const api=()=>typeof Notification!=="undefined"&&window.isSecureContext;
   function paint(){
@@ -28,8 +28,8 @@ const GN=(()=>{
   async function alert(kind){
     if(!enabled||!api()||Notification.permission!=="granted"||(!document.hidden&&document.hasFocus()))return;
     const now=Date.now();
-    if(now-(last.get(kind)||0)<1500)return;last.set(kind,now);
-    const body={message:"New message received.",request:"Incoming connection request. Open GHOSTLINK to review.",file:"Incoming file offer. Open GHOSTLINK to review."}[kind];
+    if(kind==="message"&&now-(last.get(kind)||0)<1500)return;last.set(kind,now);
+    const body={message:"New message received.",request:"Incoming connection request. Open GHOSTLINK to review.",file:"Incoming file offer. Open GHOSTLINK to review.",received:"File received. Open GHOSTLINK to download.",delivered:"File transfer completed.",reconnected:"Peer reconnected."}[kind];
     if(!body)return;
     const options={body,tag:"ghostlink-"+kind,icon:new URL("./assets/icons/icon-192.png",location.href).href,renotify:false};
     try{
@@ -40,10 +40,22 @@ const GN=(()=>{
       n.onclick=()=>{window.focus();n.close()};
     }catch{} // Some mobile browsers require an activated service worker.
   }
+  // A transfer view is emitted on every progress/route update. Notify only
+  // once per validated offer or completed transfer, not on every re-render.
+  function transfer(s){
+    if(!s?.id)return;
+    const kind=s.phase==="incoming"?"file":s.phase==="complete"?(s.direction==="in"?"received":"delivered"):null;
+    if(!kind)return;
+    const key=s.id+"|"+kind;
+    if(transferEvents.has(key))return;
+    transferEvents.add(key);
+    if(transferEvents.size>128)transferEvents.delete(transferEvents.values().next().value);
+    return alert(kind);
+  }
   function init(){
     $("notifications-toggle").onclick=toggle;paint();
     window.addEventListener("focus",()=>{paint();clear()});
     document.addEventListener("visibilitychange",()=>{if(!document.hidden){paint();clear()}});
   }
-  return {init,alert,clear,refresh:paint};
+  return {init,alert,transfer,clear,refresh:paint};
 })();

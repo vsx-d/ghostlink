@@ -5,7 +5,8 @@
 - Shared 20 MB cumulative file budget for relayed or unverified routes; reservations survive automatic reconnection. Direct-only connections retain 200 MB per file.
 - Bounded automatic recovery of previously accepted sessions with fresh transport-bound HMAC proofs and permanent identity re-verification.
 - Independent signaling retry, heartbeat detection, explicit disconnect and cancel.
-- Opt-in private notifications for incoming requests, messages and file offers while open.
+- Opt-in private notifications for incoming requests, messages, incoming file offers, completed file transfers and successful reconnections while open.
+- Reconnecting status and immediate recovery on failed ICE; suppress duplicate file progress alerts.
 
 ## 3.0.0
 - Modular HTML, styles, JavaScript, vendor libraries and assets; offline shell service worker.

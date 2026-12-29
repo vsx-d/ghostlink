@@ -1,7 +1,8 @@
 const terminalFiles=GLFiles.create({send:(c,d)=>c.send(d),change:renderTransfer,notify:notice});
 const prettySize=n=>n>=1e6?(n/1e6).toFixed(1)+" MB":n>=1000?(n/1000).toFixed(1)+" KB":n+" B";
 function renderTransfer(v){
-  const s=v.state, busy=!!s&&["offered","incoming","sending","receiving"].includes(s.phase);
+  const s=v.state;GN.transfer(s);
+  const busy=!!s&&["offered","incoming","sending","receiving"].includes(s.phase);
   $("attach").disabled=!v.available;
   const restricted=v.budget?.restricted,remaining=v.budget?.remaining||0;
   $("transfer-limit").textContent=restricted?"20 MB/session":"200 MB max";

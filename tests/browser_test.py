@@ -91,13 +91,36 @@ async def main():
                 raise
             return p,errors
         a,ae=await page();b,be=await page();print('PASS: two isolated browsers registered with '+('public PeerJS' if LIVE else 'local test signaling'),flush=True)
+        async def enable_alert_capture(p):
+            await p.evaluate("""()=>{
+              window.__notificationCalls=[];
+              window.Notification=class {
+                static permission='granted';
+                static async requestPermission(){return 'granted'}
+                constructor(title,opts){window.__notificationCalls.push({title,...opts})}
+                close(){}
+              };
+              Object.defineProperty(document,'hidden',{configurable:true,value:true});
+              Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined});
+            }""")
+            await p.locator('#help').click()
+            if await p.locator('#notifications-toggle').get_attribute('aria-pressed')!='true':
+                await p.locator('#notifications-toggle').click()
+            await p.locator('#guide form button').click()
+        async def stop_alert_capture(p):
+            await p.locator('#help').click()
+            await p.locator('#notifications-toggle').click()
+            await p.locator('#guide form button').click()
+            await p.evaluate("()=>{delete document.hidden;delete navigator.serviceWorker}")
         async def transfer(sender, receiver, size=200001):
+            for p in (sender,receiver): await enable_alert_capture(p)
             await sender.locator('#attach:enabled').wait_for()
             assert await sender.evaluate("()=>terminalFiles.view().protocol==='binary'")
             assert await receiver.evaluate("()=>terminalFiles.view().protocol==='binary'")
             data=(bytes((i*31)%256 for i in range(256)) * (size//256+1))[:size]
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
             await receiver.locator('#file-accept').wait_for()
+            await receiver.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-file').length===1")
             assert await receiver.evaluate("()=>document.querySelector('#file-request').parentElement.id==='main' && document.querySelector('#file-request').getBoundingClientRect().bottom<=document.querySelector('#entry').getBoundingClientRect().top")
             # On desktop consent is in chat, but transfer status stays below Peer RTT.
             if (receiver.viewport_size['width']>780):
@@ -107,11 +130,17 @@ async def main():
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
             import time
             start=time.monotonic()
+            await receiver.locator('#file-accept').wait_for()
+            await receiver.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-file').length===2")
             await receiver.locator('#file-accept').click()
             await receiver.locator('#file-download').wait_for(timeout=90000)
             seconds=time.monotonic()-start
             print(f'Binary WebRTC benchmark: {len(data)/1e6:.2f} MB in {seconds:.2f}s; {len(data)/1e6/max(seconds,0.001):.2f} MB/s',flush=True)
             await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='File delivered.'")
+            await sender.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-delivered').length===1")
+            await receiver.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-received').length===1")
+            assert await receiver.evaluate("()=>__notificationCalls.every(n=>!n.body.includes('test.bin'))")
+            for p in (sender,receiver): await stop_alert_capture(p)
             async with receiver.expect_download() as event:
                 await receiver.locator('#file-download').click()
             download=await event.value
@@ -180,15 +209,33 @@ async def main():
         # Unexpected loss restores the accepted session without another dialog.
         for p in [a,b]:
             await p.wait_for_function("!!conn?.resumeKey")
+        await enable_alert_capture(a)
         await a.evaluate("()=>lost(conn,'Simulated transport interruption.')")
+        assert await a.locator('#status').inner_text()=='Reconnecting'
         for p in [a,b]:
             await p.wait_for_function("linked() && conn.resuming",timeout=40000)
             assert not await p.locator('#request').is_visible()
+        await a.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-reconnected').length===1")
+        await stop_alert_capture(a)
         await a.get_by_text('temporary test',exact=True).wait_for()
         await a.locator('#text').fill('after recovery');await a.locator('#send').click()
         await b.get_by_text('after recovery',exact=True).wait_for()
         print('PASS: temporary session recovery, no additional consent, retained log',flush=True)
         await transfer(a,b,20_000_000)
+        if not LIVE:
+            # Both sides lose their transport; cancelling locally must prevent
+            # a queued redial and preserve the chat until the user reconnects.
+            await a.evaluate("()=>{lost(conn,'Simulated second interruption.');intentionalStop('Reconnection cancelled.')}")
+            await a.wait_for_function("!conn && !recovery")
+            await b.wait_for_function("!!recovery")
+            await b.locator('#stop').click()
+            await asyncio.sleep(2)
+            assert await a.evaluate("!conn && !recovery") and await b.evaluate("!conn && !recovery")
+            await a.get_by_text('after recovery',exact=True).wait_for()
+            await a.locator('#go').click()
+            await b.locator('#accept').click(timeout=15000)
+            await a.wait_for_function("linked()")
+            print('PASS: cancellation prevents redial; a fresh call requires consent',flush=True)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         assert await a.locator('#code').is_visible()

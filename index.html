@@ -81,7 +81,8 @@
 <p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Unknown means the check could not be verified.</p>
 <p>Use the paperclip to share files up to 200 MB each on a direct connection. Relay or unverified routes have a combined 20 MB file budget per chat session. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
-<p>Interrupted accepted sessions can reconnect for up to two minutes while both terminals remain open. Explicit disconnect cancels recovery; interrupted files must be sent again.</p>
+<p>Interrupted accepted sessions can reconnect for up to two minutes while both terminals remain open. Explicit disconnect or Cancel stops recovery on this device; interrupted files must be sent again.</p>
+<p>Enable background alerts for incoming requests, messages, file offers, completed transfers and successful reconnection. Alerts omit private content and require this terminal to stay open.</p>
 <button id="turn-setup" type="button">TURN setup (dev)</button>
 <button id="notifications-toggle" type="button" aria-pressed="false">Enable notifications</button><p id="notifications-status" class="identity-hint" role="status"></p>
 <form method="dialog"><button>Close</button></form></dialog>
