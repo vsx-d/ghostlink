@@ -350,12 +350,12 @@ dialog p{font-weight:400}
 #mode-switch{display:flex;gap:.35em;padding:.65em var(--pad) 0}
 #mode-switch button{flex:1;font-size:.83em;padding:.36em .2em;min-width:0}
 #mode-switch button[aria-pressed=true]{background:var(--ink);color:var(--bg);text-shadow:none}
-#permanent-fields .row{margin-top:.35em}
-#permanent-fields .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.35em;align-items:center}
-#identity-label{min-width:0;overflow-wrap:anywhere;font-size:.92em;line-height:1.15}
-#permanent-actions{display:flex;gap:.2em;min-width:0}
-#permanent-actions button{flex:1;min-width:0;white-space:nowrap;padding:.36em .15em;font-size:.76em}
-#copy-permanent{gap:.18em}
+#permanent-fields .row{margin-top:.35em;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.45em;align-items:center}
+#identity-label{min-width:0;overflow-wrap:anywhere;font-size:1.12em;line-height:1.15}
+#permanent-actions{display:contents}
+#permanent-actions button{min-width:0;white-space:nowrap}
+#copy-permanent{justify-self:end;gap:.37em;padding:.42em;font-size:.83em}
+#my-qr{grid-column:1/-1;width:100%;padding:.47em .57em;font-size:1em}
 #remote-fields[data-linked=true] #stop{width:100%;flex:1}
 #remote-fields[data-linked=true] .target{width:100%}
 #file-request{flex-shrink:0;border-top:1px dashed var(--line);padding:.55em var(--pad);display:flex;gap:.5em;align-items:center;min-width:0}
@@ -409,7 +409,11 @@ dialog p{font-weight:400}
  #diag #retry{grid-area:2/1/3/-1;justify-self:start}
  #conn .contact-body{padding:.2em 0 .6em;max-height:9em;overflow:auto}
  #mode-switch{padding-top:.45em}
- #permanent-fields .row{justify-content:space-between}
+ #permanent-fields .row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.35em;justify-content:space-between}
+ #identity-label{font-size:.92em}
+ #permanent-actions{display:flex;gap:.2em;min-width:0}
+ #permanent-actions button{flex:1;min-width:0;white-space:nowrap;padding:.36em .15em;font-size:.76em;width:auto}
+ #copy-permanent{gap:.18em}
 }
 </style>
 <div id="app">
@@ -429,7 +433,7 @@ dialog p{font-weight:400}
 <form id="join">
 <div class="local" id="temporary-fields"><span class="lab">Local code</span>
 <div class="row"><b id="me"></b><button type="button" id="copy" title="Copy code" aria-label="Copy local code"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button></div></div>
-<div id="permanent-fields" hidden><span class="lab">Permanent identity</span><div class="row"><b id="identity-label" title="Shortened public identity fingerprint">Loading</b><div id="permanent-actions"><button type="button" id="copy-permanent" title="Copy complete public key" aria-label="Copy permanent public key"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button><button type="button" id="my-qr">My QR</button></div></div><button type="button" id="permanent-stop" hidden>Disconnect</button></div>
+<div id="permanent-fields" hidden><span class="lab">Permanent ID</span><div class="row"><b id="identity-label" title="Shortened public identity fingerprint">Loading</b><div id="permanent-actions"><button type="button" id="copy-permanent" title="Copy complete public key" aria-label="Copy permanent public key"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button><button type="button" id="my-qr">My QR</button></div></div><button type="button" id="permanent-stop" hidden>Disconnect</button></div>
 <div class="remote" id="remote-fields"><label id="remote-label" for="code">Remote code</label>
 <div class="target"><input aria-label="Remote code" id="code" placeholder="Enter code" maxlength="12" autocapitalize="off" autocomplete="off" spellcheck="false">
 <button id="go"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8L5 11V14L8 17M16 8L19 11V14L16 17M5 5L1 9V16L5 20M19 5L23 9V16L19 20M11 11H13V14H11Z"/></svg>Connect</button><button id="stop" type="button" hidden>Disconnect</button></div></div>

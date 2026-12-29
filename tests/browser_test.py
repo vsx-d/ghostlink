@@ -145,7 +145,24 @@ async def main():
         except ImportError:
             print('QR decoder unavailable; canvas size checked only',flush=True)
         await b.locator('#identity-dialog form button').click()
-        assert await b.evaluate("()=>document.querySelector('#my-qr').previousElementSibling.id==='copy-permanent' && !document.querySelector('#scan-qr') && document.querySelector('#identity-label').textContent.endsWith('.....') && document.querySelector('#permanent-actions').getBoundingClientRect().width<=document.querySelector('#permanent-mode').getBoundingClientRect().width+1")
+        assert await b.evaluate("""()=>{
+            const row=document.querySelector('#permanent-fields .row').getBoundingClientRect();
+            const id=document.querySelector('#identity-label').getBoundingClientRect();
+            const copy=document.querySelector('#copy-permanent').getBoundingClientRect();
+            const qr=document.querySelector('#my-qr').getBoundingClientRect();
+            return document.querySelector('#permanent-fields .lab').textContent==='Permanent ID' &&
+              document.querySelector('#identity-label').textContent.endsWith('.....') &&
+              copy.left>=id.right-1 && qr.top>=copy.bottom-1 &&
+              Math.abs(qr.width-row.width)<2 && Math.abs(copy.right-row.right)<2;
+        }""")
+        await b.set_viewport_size({'width':390,'height':844})
+        assert await b.evaluate("""()=>{
+            const copy=document.querySelector('#copy-permanent').getBoundingClientRect();
+            const qr=document.querySelector('#my-qr').getBoundingClientRect();
+            return Math.abs(copy.top-qr.top)<2 && qr.left>=copy.right-1 &&
+              document.querySelector('#permanent-actions').getBoundingClientRect().width<=document.querySelector('#permanent-mode').getBoundingClientRect().width+1;
+        }""")
+        await b.set_viewport_size({'width':1280,'height':720})
         await b.context.grant_permissions(['clipboard-read','clipboard-write'])
         await b.locator('#copy-permanent').click()
         assert await b.evaluate("()=>navigator.clipboard.readText()")==key
