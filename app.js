@@ -489,6 +489,7 @@ async function startIdentityUI(){
   function reposition(){
     (mobile.matches?$("conn"):$("right-rail")).append($("contacts"));
     $("contact-details").open=!mobile.matches;
+    $("network-details").open=!mobile.matches;
   }
   mobile.addEventListener("change",reposition);reposition();
   window.addEventListener("hashchange",consumeContactLink);
