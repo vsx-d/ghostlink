@@ -1,0 +1,32 @@
+name: GHOSTLINK regression tests
+on:
+  push:
+    branches: [feature/crypto-contacts]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Crypto checks and JavaScript syntax
+        run: |
+          node --check app.js
+          node --check identity.js
+          node --test tests/identity.test.cjs
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright aiohttp
+          python -m playwright install --with-deps chromium
+      - name: Browser WebRTC integration
+        run: python -u tests/browser_test.py
