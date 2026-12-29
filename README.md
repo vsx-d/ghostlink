@@ -74,3 +74,9 @@ The v3 file protocol opens a second ordered data channel on the existing authent
 ## Built with
 
 HTML, CSS, JavaScript, PeerJS, WebRTC, and the Canvas API.
+
+### Automatic reconnection and notifications (v3.1)
+
+Interruptions to an accepted session trigger bounded retries for up to two minutes when both peers use v3.1. The original caller automatically redials; the receiver verifies a fresh transport-bound session proof and, for permanent IDs, repeats identity authentication. Explicit disconnect and Cancel stop recovery. Chat stays in the current tabs; file transfers interrupted by loss must be restarted. Signaling is repaired independently with backoff.
+
+Enable private desktop/mobile alerts under the **?** help button. Background incoming messages, connection requests and file offers produce generic notifications without names, message text or file names. Requires a supported secure browser and permission. The terminal must remain open and able to run; there is no push service, offline delivery or reliable notification when the browser suspends/closes the app.

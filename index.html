@@ -80,6 +80,8 @@
 <p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Unknown means the check could not be verified.</p>
 <p>Use the paperclip to share a file of up to 200 MB. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
+<p>Interrupted accepted sessions can reconnect for up to two minutes while both terminals remain open. Explicit disconnect cancels recovery; interrupted files must be sent again.</p>
+<button id="notifications-toggle" type="button" aria-pressed="false">Enable notifications</button><p id="notifications-status" class="identity-hint" role="status"></p>
 <form method="dialog"><button>Close</button></form></dialog>
 <dialog id="request"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Incoming link</h2><p><strong id="caller"></strong> wants to chat. Accept only if you recognize the sender.</p><div class="row"><button id="decline">Decline</button><button id="accept">Accept</button></div><button id="request-save" hidden>Save contact</button></dialog>
 <div id="credits" hidden><div class="frame panel">
@@ -340,6 +342,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <script src="./js/file-transfer.js"></script>
 <script src="./js/app.js"></script>
 <script src="./js/messaging.js"></script>
+<script src="./js/reconnect.js"></script>
+<script src="./js/notifications.js"></script>
 <script src="./js/connection.js"></script>
 <script src="./js/telemetry.js"></script>
 <script src="./js/crt.js"></script>

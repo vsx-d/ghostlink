@@ -23,7 +23,7 @@ jobs:
         run: |
           for f in js/*.js; do node --check "$f"; done
           node --check sw.js
-          node --test tests/identity.test.cjs tests/files.test.cjs tests/binary.test.cjs
+          node --test tests/identity.test.cjs tests/files.test.cjs tests/binary.test.cjs tests/reconnect.test.cjs
       - name: Install browser test dependencies
         run: |
           python -m pip install playwright aiohttp zxing-cpp pillow

@@ -120,6 +120,31 @@ async def main():
             await receiver.locator('#file-dismiss').click()
             await sender.locator('#file-dismiss').click()
             print('PASS: declined file, accepted chunked transfer and byte-exact download',flush=True)
+        # Verify local notification consent, privacy and foreground suppression
+        # without relying on OS notifications or granting actual permission.
+        await a.evaluate("""()=>{
+          window.__notificationCalls=[];
+          window.Notification=class {
+            static permission='default';
+            static async requestPermission(){this.permission='granted';return 'granted'}
+            constructor(title,opts){window.__notificationCalls.push({title,...opts})}
+            close(){}
+          };
+          Object.defineProperty(document,'hidden',{configurable:true,value:true});
+          Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined});
+        }""")
+        await a.locator('#help').click()
+        await a.locator('#notifications-toggle').click()
+        assert await a.locator('#notifications-toggle').get_attribute('aria-pressed')=='true'
+        await a.evaluate("()=>GN.alert('message')")
+        assert await a.evaluate("()=>__notificationCalls.length===1 && __notificationCalls[0].body==='New message received.'")
+        await a.locator('#notifications-toggle').click()
+        assert await a.locator('#notifications-toggle').get_attribute('aria-pressed')=='false'
+        await a.evaluate("()=>GN.alert('request')")
+        assert await a.evaluate("()=>__notificationCalls.length===1")
+        await a.locator('#guide form button').click()
+        await a.evaluate("()=>{delete document.hidden;delete navigator.serviceWorker}")
+        print('PASS: notifications are opt-in, private, and disable correctly',flush=True)
         # Temporary codes still support cross-context messaging.
         code=await b.locator('#me').inner_text()
         await a.locator('#code').fill(code);await a.locator('#go').click()
@@ -129,10 +154,22 @@ async def main():
         assert await a.evaluate("()=>Math.abs(document.querySelector('#stop').getBoundingClientRect().width-document.querySelector('#remote-fields').getBoundingClientRect().width)<2")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
         await b.get_by_text('temporary test',exact=True).wait_for();assert await a.locator('#me').inner_text() in await b.locator('.msg.in small').inner_text();print('PASS: temporary chat',flush=True)
+        # Unexpected loss restores the accepted session without another dialog.
+        for p in [a,b]:
+            await p.wait_for_function("!!conn?.resumeKey")
+        await a.evaluate("()=>lost(conn,'Simulated transport interruption.')")
+        for p in [a,b]:
+            await p.wait_for_function("linked() && conn.resuming",timeout=40000)
+            assert not await p.locator('#request').is_visible()
+        await a.get_by_text('temporary test',exact=True).wait_for()
+        await a.locator('#text').fill('after recovery');await a.locator('#send').click()
+        await b.get_by_text('after recovery',exact=True).wait_for()
+        print('PASS: temporary session recovery, no additional consent, retained log',flush=True)
         await transfer(a,b,20_000_000)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         assert await a.locator('#code').is_visible()
+        assert await a.evaluate('()=>!recovery') and await b.evaluate('()=>!recovery')
         # Permanent identities: share link, save, reconnect, verify, message.
         for p in [a,b]:
             await p.locator('#permanent-mode').click()
@@ -255,6 +292,14 @@ async def main():
         await transfer(b,a)
         await a.set_viewport_size({'width':1280,'height':720})
         await a.wait_for_function("document.querySelector('#transfer').parentElement.id==='tele'")
+        for p in [a,b]:await p.wait_for_function("!!conn?.resumeKey")
+        await b.evaluate("()=>lost(conn,'Simulated receiver network loss.')")
+        for p in [a,b]:
+            await p.wait_for_function("linked() && conn.resuming && conn.verified",timeout=40000)
+            assert not await p.locator('#request').is_visible()
+        await b.locator('#text').fill('verified recovery');await b.locator('#send').click()
+        await a.get_by_text('verified recovery',exact=True).wait_for()
+        print('PASS: permanent session recovery repeats identity proof',flush=True)
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Offline recipient: connect should fail cleanly, retaining the contact.

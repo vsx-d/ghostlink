@@ -56,7 +56,7 @@ document.addEventListener("selectionchange",mirror);
 function send(){
   const t=$("text"),text=t.value.trim();if(!text)return;
   if(!linked())return notice("Connect to a peer first. Your draft is still here.");
-  try{conn.send(text)}catch{return drop(conn,"Link closed. Message not sent.")}
+  try{conn.send(text)}catch{return lost(conn,"Link closed. Message not sent.")}
   add(text,"out");$("tx").textContent=++tx;t.value="";mirror();
 }
 $("send").onclick=()=>{send();$("text").focus()};

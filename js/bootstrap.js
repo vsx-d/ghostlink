@@ -14,10 +14,11 @@ if(window.visualViewport)visualViewport.onresize=()=>{
   document.body.classList.toggle("kb",h<500&&document.activeElement===$("text"));
   $("log").scrollTop=$("log").scrollHeight;
 };
-window.addEventListener("pagehide",()=>{if(conn)drop(conn,"Link closed.");peer?.destroy();GLPresence.close()});
+window.addEventListener("pagehide",()=>{shuttingDown=true;clearTimeout(signalRetryTimer);if(busyLink())intentionalStop("Link closed.");peer?.destroy();GLPresence.close()});
 window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
 $("tid").textContent="TRM-"+(100+random(900));$("clock").textContent=stamp();
 mirror();plot();ui();
 
+GN.init();
 startIdentityUI();
 if(location.protocol==="https:"||location.hostname==="localhost"||location.hostname==="127.0.0.1"){navigator.serviceWorker?.register("./sw.js").catch(()=>{});}

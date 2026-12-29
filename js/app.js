@@ -32,21 +32,22 @@ function notice(s) {
 }
 function ui(){
   const online=peer?.open && !peer.disconnected;
+  const busy=busyLink();
   $("me").textContent=short;
-  $("temporary-mode").disabled=$("permanent-mode").disabled=!!conn||modeChanging;
+  $("temporary-mode").disabled=$("permanent-mode").disabled=busy||modeChanging;
   $("temporary-mode").setAttribute("aria-pressed",mode==="temporary");$("permanent-mode").setAttribute("aria-pressed",mode==="permanent");
   $("temporary-fields").hidden=$("remote-fields").hidden=mode==="permanent";$("permanent-fields").hidden=mode!=="permanent";
   $("identity-label").textContent=identity?identity.id.slice(4,12)+".....":"Loading";$("my-qr").disabled=$("copy-permanent").disabled=!identity;
-  for(const b of document.querySelectorAll(".contact-connect"))b.disabled=!!conn||modeChanging;
-  $("go").hidden=!!conn;$("stop").hidden=!conn;
-  $("stop").textContent=conn&&!linked()?"Cancel":"Disconnect";
-  $("code").disabled=!!conn;
+  for(const b of document.querySelectorAll(".contact-connect"))b.disabled=busy||modeChanging;
+  $("go").hidden=busy;$("stop").hidden=!busy;
+  $("stop").textContent=busy&&!linked()?"Cancel":"Disconnect";
+  $("code").disabled=busy;
   $("code").hidden=$("remote-label").hidden=mode==="temporary"&&linked();
   $("remote-fields").dataset.linked=String(mode==="temporary"&&linked());
-  $("permanent-stop").hidden=mode!=="permanent"||!conn;$("permanent-stop").textContent=conn&&!linked()?"Cancel":"Disconnect";
-  $("status").textContent=linked()?"Linked":conn?"Linking":"Standby";
+  $("permanent-stop").hidden=mode!=="permanent"||!busy;$("permanent-stop").textContent=busy&&!linked()?"Cancel":"Disconnect";
+  $("status").textContent=linked()?"Linked":recovery?"Retrying":conn?"Linking":"Standby";
   document.body.classList.toggle("live",linked());
-  $("ice").textContent=linked()?"Active":conn?"Linking":"Idle";
+  $("ice").textContent=linked()?"Active":recovery?"Retrying":conn?"Linking":"Idle";
   $("srv").classList.toggle("online",!!online);
   $("retry").hidden=online||$("srv").textContent==="Starting";
   GLPresence.setContext({online:!!online,identity:mode==="permanent"?identity:null,session:presenceSession,connectedId:linked()&&conn.auth?conn.remoteId:null});

@@ -25,7 +25,7 @@ function plot() {
   $("avg_").textContent = fmt(samples.reduce((a, b) => a + b, 0) / n);
   $("max_").textContent = fmt(Math.max(...samples));
 }
-function resetRtt() { samples = []; pings.clear(); plot(); }
+function resetRtt() { samples = []; pings.clear(); lastPong=0; plot(); }
 
 setInterval(async()=>{
   $("clock").textContent=stamp();
@@ -33,8 +33,9 @@ setInterval(async()=>{
   if(!$("credits").hidden)syncCounters();
   if(!linked())return;
   const c=conn,now=performance.now();
+  if(!document.hidden&&now-(lastPong||c.connectedAt)>30000&&now-c.connectedAt>30000)return lost(c,"Peer stopped responding.");
   pings.forEach((t,id)=>{if(now-t>5000)pings.delete(id)});
-  pings.set(++pingId,now);try{c.send({gl:"ping",id:pingId})}catch{return drop(c,"Link closed.")}plot();
+  pings.set(++pingId,now);try{c.send({gl:"ping",id:pingId})}catch{return lost(c,"Link closed.")}plot();
   if(!c.pc||c.local)return;
   try{
     const stats=await c.pc.getStats();if(conn!==c)return;
