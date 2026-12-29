@@ -35,3 +35,25 @@ jobs:
         env:
           GHOSTLINK_LIVE_PEERJS: '1'
         run: python -u tests/browser_test.py
+
+  cross-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [sender, receiver]
+    env:
+      GL_TEST_ROLE: ${{ matrix.role }}
+      GL_TEST_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright aiohttp cryptography
+          python -m playwright install --with-deps chromium
+      - name: Public PeerJS cross-host connection
+        run: python -u tests/cross_host.py
