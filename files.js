@@ -2,7 +2,7 @@
 // 10 KiB chunks encoded as base64 keep each wire message below 16 KiB.
 (function(root){
 "use strict";
-const LIMIT=50_000_000, CHUNK=10*1024, WINDOW=32, TIMEOUT=45000;
+const LIMIT=200_000_000, CHUNK=10*1024, WINDOW=32, TIMEOUT=45000;
 const idOk=s=>typeof s==="string"&&/^[a-f0-9]{32}$/.test(s);
 const safeName=s=>typeof s==="string"?s.replace(/[\\/\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,"_").trim().slice(0,180)||"file":"file";
 const encode=b=>{const a=new Uint8Array(b);return typeof a.toBase64==="function"?a.toBase64():btoa(String.fromCharCode(...a))};
@@ -10,11 +10,11 @@ const decode=s=>{if(typeof Uint8Array.fromBase64==="function")return Uint8Array.
  const raw=atob(s),a=new Uint8Array(raw.length);for(let i=0;i<a.length;i++)a[i]=raw.charCodeAt(i);return a};
 const makeId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,"0")).join("");
 function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
- let connection=null,supported=false,active=null,result=null,clock=null;
+ let connection=null,supported=false,peerLimit=50_000_000,active=null,result=null,clock=null;
  function view(){
   const s=active||result;
   const elapsed=s?.started?Math.max(0.25,(now()-s.started)/1000):0;
-  return {available:!!connection&&supported&&!active&&!result?.blob,connected:!!connection,supported,
+  return {available:!!connection&&supported&&!active&&!result?.blob,connected:!!connection,supported,max:Math.min(LIMIT,peerLimit),
     state:s?{id:s.id,name:s.name,size:s.size,bytes:s.bytes,phase:s.phase,direction:s.direction,
       rate:elapsed?s.bytes/elapsed:0,blob:s.blob||null,reason:s.reason||""}:null};
  }
@@ -31,7 +31,7 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
   s.file=null;s.chunks=null;s.inflight?.clear();emit();
  }
  function connect(c){
-  disconnect();connection=c;supported=false;emit();safeWire({gl:"file-cap",v:1});
+  disconnect();connection=c;supported=false;peerLimit=50_000_000;emit();safeWire({gl:"file-cap",v:1,max:LIMIT});
  }
  function disconnect(){
   if(active)finish(active,"failed","Connection closed.");
@@ -54,7 +54,8 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
  }
  function offer(file){
   if(!connection||!supported||active||result?.blob)return notify("File sharing is unavailable or busy.");
-  if(!file||!Number.isSafeInteger(file.size)||file.size<0||file.size>LIMIT)return notify("Maximum file size: 50 MB.");
+  if(!file||!Number.isSafeInteger(file.size)||file.size<0||file.size>LIMIT)return notify("Maximum file size: 200 MB.");
+  if(file.size>peerLimit)return notify("This peer accepts a maximum of "+Math.floor(peerLimit/1e6)+" MB.");
   const s=active={id:makeId(),name:safeName(file.name),size:file.size,bytes:0,total:Math.ceil(file.size/CHUNK),file,
     phase:"offered",direction:"out",inflight:new Map(),next:0,pumping:false,started:0};
   result=null;touch(s);emit();
@@ -77,14 +78,14 @@ function create({send,change=()=>{},notify=()=>{},now=()=>Date.now()}){
  function completeReceive(s){
   if(active!==s)return;
   // Never interpret received data as executable content. Download is a user action.
-  const blob=new Blob(s.chunks,{type:"application/octet-stream"});
+  let blob;try{blob=new Blob(s.chunks,{type:"application/octet-stream"})}catch{safeWire({gl:"file-cancel",id:s.id});return finish(s,"failed","Not enough browser memory to finish this file.")}
   if(blob.size!==s.size){safeWire({gl:"file-cancel",id:s.id});return finish(s,"failed","File size mismatch.")}
   if(!safeWire({gl:"file-done",id:s.id,size:s.size}))return finish(s,"failed","Connection closed before confirmation.");
   finish(s,"complete","File received.",blob);
  }
  function message(c,d){
   if(c!==connection||typeof d?.gl!=="string"||!d.gl.startsWith("file-"))return false;
-  if(d.gl==="file-cap"&&d.v===1){supported=true;emit();return true}
+  if(d.gl==="file-cap"&&d.v===1){supported=true;peerLimit=Number.isSafeInteger(d.max)&&d.max>0?Math.min(LIMIT,d.max):50_000_000;emit();return true}
   if(!supported||!idOk(d.id))return true;
   if(d.gl==="file-offer"){
    if(active||result?.blob||!Number.isSafeInteger(d.size)||d.size<0||d.size>LIMIT||typeof d.name!=="string"||d.name.length>180){

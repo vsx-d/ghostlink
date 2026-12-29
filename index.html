@@ -177,12 +177,12 @@ time{display:flex;align-items:center;gap:.42em}time .icon{width:.84em;height:.84
 .row{display:flex;align-items:center;justify-content:space-between;gap:.3em}
 .local .row{margin-top:.45em}
 #me{font-size:1.83em;color:var(--bright);line-height:1.08;user-select:all}
-#copy,#go,#stop,#retry,#send,#accept,dialog form button{
+#copy,#copy-permanent,#go,#stop,#retry,#send,#accept,dialog form button{
   display:inline-flex;align-items:center;justify-content:center;gap:.37em;
   letter-spacing:.04em;padding:.47em .57em
 }
-#copy{font-size:.83em;white-space:nowrap;padding:.42em}
-#copy .icon{width:.92em;height:.92em}
+#copy,#copy-permanent{font-size:.83em;white-space:nowrap;padding:.42em}
+#copy .icon,#copy-permanent .icon{width:.92em;height:.92em;flex-shrink:0}
 .remote{margin-top:1.1em}
 input{display:block;width:100%;min-width:0;padding:.46em .55em;margin:.44em 0;background:#0c0d0b}
 input::placeholder{color:var(--dim)}
@@ -351,8 +351,22 @@ dialog p{font-weight:400}
 #mode-switch button{flex:1;font-size:.83em;padding:.36em .2em;min-width:0}
 #mode-switch button[aria-pressed=true]{background:var(--ink);color:var(--bg);text-shadow:none}
 #permanent-fields .row{margin-top:.35em}
-#identity-label{overflow:hidden;text-overflow:ellipsis;font-size:1.12em}
-#my-qr{white-space:nowrap;padding:.36em}
+#permanent-fields .row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.35em;align-items:center}
+#identity-label{min-width:0;overflow-wrap:anywhere;font-size:.92em;line-height:1.15}
+#permanent-actions{display:flex;gap:.2em;min-width:0}
+#permanent-actions button{flex:1;min-width:0;white-space:nowrap;padding:.36em .15em;font-size:.76em}
+#copy-permanent{gap:.18em}
+#remote-fields[data-linked=true] #stop{width:100%;flex:1}
+#remote-fields[data-linked=true] .target{width:100%}
+#file-request{flex-shrink:0;border-top:1px dashed var(--line);padding:.55em var(--pad);display:flex;gap:.5em;align-items:center;min-width:0}
+#file-request-info{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.85em}
+#file-request-title{display:block;color:var(--dim);font-size:.8em;text-transform:uppercase;margin-bottom:.22em}
+#file-request-buttons{display:flex;gap:.35em;flex-shrink:0}
+#file-request-buttons button{font-size:.78em;padding:.43em .55em}
+#file-accept{color:#191810;background:var(--ink);text-shadow:none;border-color:var(--bright)}
+#main #transfer[data-phase=incoming]{display:none}
+@media(max-width:480px){#file-request{flex-wrap:wrap}#file-request-info{flex-basis:100%}#file-request-buttons{width:100%}#file-request-buttons button{flex:1}}
+
 .contact-head{display:flex;align-items:center;flex-wrap:wrap;gap:.4em}
 .contact-presence{font-size:.75em;color:var(--dim);white-space:nowrap}
 .contact-presence::before{content:"";display:inline-block;width:.48em;height:.48em;margin-right:.35em;background:currentColor;border-radius:50%;vertical-align:.08em}
@@ -415,8 +429,8 @@ dialog p{font-weight:400}
 <form id="join">
 <div class="local" id="temporary-fields"><span class="lab">Local code</span>
 <div class="row"><b id="me"></b><button type="button" id="copy" title="Copy code" aria-label="Copy local code"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button></div></div>
-<div id="permanent-fields" hidden><span class="lab">Permanent identity</span><div class="row"><b id="identity-label">Loading</b><button type="button" id="my-qr">My QR</button></div><button type="button" id="permanent-stop" hidden>Disconnect</button></div>
-<div class="remote" id="remote-fields"><label for="code">Remote code</label>
+<div id="permanent-fields" hidden><span class="lab">Permanent identity</span><div class="row"><b id="identity-label" title="Shortened public identity fingerprint">Loading</b><div id="permanent-actions"><button type="button" id="copy-permanent" title="Copy complete public key" aria-label="Copy permanent public key"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8H20V21H8ZM4 16H3V3H15V5"/></svg><span>Copy</span></button><button type="button" id="my-qr">My QR</button></div></div><button type="button" id="permanent-stop" hidden>Disconnect</button></div>
+<div class="remote" id="remote-fields"><label id="remote-label" for="code">Remote code</label>
 <div class="target"><input aria-label="Remote code" id="code" placeholder="Enter code" maxlength="12" autocapitalize="off" autocomplete="off" spellcheck="false">
 <button id="go"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8L5 11V14L8 17M16 8L19 11V14L16 17M5 5L1 9V16L5 20M19 5L23 9V16L19 20M11 11H13V14H11Z"/></svg>Connect</button><button id="stop" type="button" hidden>Disconnect</button></div></div>
 </form>
@@ -434,10 +448,11 @@ dialog p{font-weight:400}
 <section class="panel" id="main">
 <h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4H21V17H10L5 21V17H3ZM7 9H17M7 12H14"/></svg>Message channel</h2>
 <div id="log" role="log" aria-live="polite"></div>
+<section id="file-request" aria-label="Incoming file request" hidden><div id="file-request-info"><span id="file-request-title">Incoming file</span><span id="file-request-name"></span></div><div id="file-request-buttons"><button id="file-accept" type="button">Accept</button><button id="file-decline" type="button">Decline</button></div></section>
 <div id="notice" role="status" hidden></div>
 </section>
 <section class="panel" id="entry">
-<div class="box"><div id="mirror" aria-hidden="true"></div><textarea id="text" aria-label="Message. Enter sends, Shift+Enter adds a line" maxlength="2000" spellcheck="false"></textarea><button type="button" id="attach" aria-label="Attach file, maximum 50 MB" title="Connect to a peer to share files" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11 11 20a5 5 0 0 1-7-7l11-11a3.5 3.5 0 0 1 5 5L9 18a2 2 0 0 1-3-3l9-9"/></svg></button><input id="file-input" type="file" hidden></div>
+<div class="box"><div id="mirror" aria-hidden="true"></div><textarea id="text" aria-label="Message. Enter sends, Shift+Enter adds a line" maxlength="2000" spellcheck="false"></textarea><button type="button" id="attach" aria-label="Attach file, maximum 200 MB" title="Connect to a peer to share files" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11 11 20a5 5 0 0 1-7-7l11-11a3.5 3.5 0 0 1 5 5L9 18a2 2 0 0 1-3-3l9-9"/></svg></button><input id="file-input" type="file" hidden></div>
 <button id="send">Send</button>
 </section>
 <aside id="right-rail"><section class="panel" id="tele">
@@ -446,10 +461,10 @@ dialog p{font-weight:400}
 <div class="chart"><h3>Peer RTT <span>ms</span></h3>
 <canvas id="wave" width="360" height="180" aria-label="Round trip time"></canvas></div>
 <section id="transfer" data-idle="true" aria-label="File transfer">
-<h3>File transfer <span>50 MB max</span></h3>
+<h3>File transfer <span>200 MB max</span></h3>
 <p id="transfer-name" hidden></p><p id="transfer-status" role="status">Idle</p>
 <progress id="transfer-progress" max="100" value="0" aria-label="Transfer progress" hidden></progress><div id="transfer-metrics" hidden></div>
-<div id="transfer-actions" hidden><button id="file-accept" type="button" hidden>Accept</button><button id="file-decline" type="button" hidden>Decline</button><button id="file-cancel" type="button" hidden>Cancel</button><button id="file-download" type="button" hidden>Download</button><button id="file-dismiss" type="button" hidden>Dismiss</button></div>
+<div id="transfer-actions" hidden><button id="file-cancel" type="button" hidden>Cancel</button><button id="file-download" type="button" hidden>Download</button><button id="file-dismiss" type="button" hidden>Dismiss</button></div>
 </section>
 
 </section>
@@ -462,7 +477,7 @@ dialog p{font-weight:400}
 <p>Open GHOSTLINK on both devices. Share your local code privately with one person.</p>
 <p>On the second device, enter that code under Remote code and press Connect. Accept the incoming request on the first device.</p>
 <p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Unknown means the check could not be verified.</p>
-<p>Use the paperclip to share a file of up to 50 MB. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
+<p>Use the paperclip to share a file of up to 200 MB. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
 <form method="dialog"><button>Close</button></form></dialog>
 <dialog id="request"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Incoming link</h2><p><strong id="caller"></strong> wants to chat. Accept only if you recognize the sender.</p><div class="row"><button id="decline">Decline</button><button id="accept">Accept</button></div><button id="request-save" hidden>Save contact</button></dialog>

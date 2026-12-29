@@ -37,8 +37,8 @@ class Raw extends E {
  channel(ch){this.ch=ch;ch.onopen=()=>this.emit('open');ch.onmessage=e=>this.emit('data',JSON.parse(e.data));ch.onclose=()=>this.emit('close')}
  send(d){this.ch.send(JSON.stringify(d))}
  close(){this.ch?.close();this.peerConnection.close()}
- async remote(desc){await this.peerConnection.setRemoteDescription(desc);for(const i of this.ice)await this.peerConnection.addIceCandidate(i);this.ice=[]}
- async iceAdd(i){if(this.peerConnection.remoteDescription)await this.peerConnection.addIceCandidate(i);else this.ice.push(i)}
+ async remote(desc){try{if(this.peerConnection.signalingState==='closed')return;await this.peerConnection.setRemoteDescription(desc);for(const i of this.ice){if(this.peerConnection.signalingState==='closed')return;await this.peerConnection.addIceCandidate(i)}this.ice=[]}catch(e){if(this.peerConnection.signalingState!=='closed')throw e}}
+ async iceAdd(i){try{if(this.peerConnection.signalingState==='closed')return;if(this.peerConnection.remoteDescription)await this.peerConnection.addIceCandidate(i);else this.ice.push(i)}catch(e){if(this.peerConnection.signalingState!=='closed')throw e}}
 }
 window.Peer=class extends E {
  constructor(id){super();this.id=id;this.raw={};this.open=false;this.disconnected=false;this.ws=new WebSocket('ws://'+location.host+'/relay?id='+id);
@@ -46,13 +46,13 @@ window.Peer=class extends E {
  if(m.kind==='taken')return this.emit('error',{type:'unavailable-id'});
  if(m.kind==='unavailable')return this.emit('error',{type:'peer-unavailable',peer:m.peer});
  let r=this.raw[m.from];
- if(m.kind==='offer'){r=this.raw[m.from]=new Raw(this,m.from,m.data.label);this.emit('connection',r);await r.remote(m.data.description);await r.peerConnection.setLocalDescription(await r.peerConnection.createAnswer());this.signal(m.from,'answer',r.peerConnection.localDescription.toJSON())}
- else if(m.kind==='answer')await r.remote(m.data);
+ if(m.kind==='offer'){r=this.raw[m.from]=new Raw(this,m.from,m.data.label);this.emit('connection',r);await r.remote(m.data.description);try{if(r.peerConnection.signalingState==='closed')return;await r.peerConnection.setLocalDescription(await r.peerConnection.createAnswer());if(r.peerConnection.signalingState!=='closed')this.signal(m.from,'answer',r.peerConnection.localDescription.toJSON())}catch(e){if(r.peerConnection.signalingState!=='closed')throw e}}
+ else if(m.kind==='answer'&&r)await r.remote(m.data);
  else if(m.kind==='ice'&&r)await r.iceAdd(m.data);
  };
  }
- signal(to,kind,data){this.ws.send(JSON.stringify({to,kind,data}))}
- connect(to,opts={}){let r=this.raw[to]=new Raw(this,to,opts.label||'');r.channel(r.peerConnection.createDataChannel('chat'));(async()=>{await r.peerConnection.setLocalDescription(await r.peerConnection.createOffer());this.signal(to,'offer',{description:r.peerConnection.localDescription.toJSON(),label:r.label})})();return r}
+ signal(to,kind,data){if(this.ws.readyState===WebSocket.OPEN)this.ws.send(JSON.stringify({to,kind,data}))}
+ connect(to,opts={}){let r=this.raw[to]=new Raw(this,to,opts.label||'');r.channel(r.peerConnection.createDataChannel('chat'));(async()=>{try{await r.peerConnection.setLocalDescription(await r.peerConnection.createOffer());if(r.peerConnection.signalingState!=='closed')this.signal(to,'offer',{description:r.peerConnection.localDescription.toJSON(),label:r.label})}catch(e){if(r.peerConnection.signalingState!=='closed')throw e}})();return r}
  destroy(){this.disconnected=true;this.open=false;this.ws.close();for(let r of Object.values(this.raw))r.close()}
 }
 """
@@ -96,6 +96,10 @@ async def main():
             data=bytes((i*31)%256 for i in range(200001))
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
             await receiver.locator('#file-accept').wait_for()
+            assert await receiver.evaluate("()=>document.querySelector('#file-request').parentElement.id==='main' && document.querySelector('#file-request').getBoundingClientRect().bottom<=document.querySelector('#entry').getBoundingClientRect().top")
+            # On desktop consent is in chat, but transfer status stays below Peer RTT.
+            if (receiver.viewport_size['width']>780):
+                assert await receiver.evaluate("()=>document.querySelector('#transfer').parentElement.id==='tele' && document.querySelector('#transfer').previousElementSibling.classList.contains('chart')")
             await receiver.locator('#file-decline').click()
             await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='Peer declined file.'")
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
@@ -115,11 +119,14 @@ async def main():
         await a.locator('#code').fill(code);await a.locator('#go').click()
         await b.locator('#accept').click(timeout=15000)
         await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
+        assert not await a.locator('#code').is_visible()
+        assert await a.evaluate("()=>Math.abs(document.querySelector('#stop').getBoundingClientRect().width-document.querySelector('#remote-fields').getBoundingClientRect().width)<2")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
         await b.get_by_text('temporary test',exact=True).wait_for();assert await a.locator('#me').inner_text() in await b.locator('.msg.in small').inner_text();print('PASS: temporary chat',flush=True)
         await transfer(a,b)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
+        assert await a.locator('#code').is_visible()
         # Permanent identities: share link, save, reconnect, verify, message.
         for p in [a,b]:
             await p.locator('#permanent-mode').click()
@@ -138,7 +145,10 @@ async def main():
         except ImportError:
             print('QR decoder unavailable; canvas size checked only',flush=True)
         await b.locator('#identity-dialog form button').click()
-        assert await b.evaluate("()=>document.querySelector('#my-qr').previousElementSibling.id==='identity-label' && !document.querySelector('#scan-qr')")
+        assert await b.evaluate("()=>document.querySelector('#my-qr').previousElementSibling.id==='copy-permanent' && !document.querySelector('#scan-qr') && document.querySelector('#identity-label').textContent.endsWith('.....') && document.querySelector('#permanent-actions').getBoundingClientRect().width<=document.querySelector('#permanent-mode').getBoundingClientRect().width+1")
+        await b.context.grant_permissions(['clipboard-read','clipboard-write'])
+        await b.locator('#copy-permanent').click()
+        assert await b.evaluate("()=>navigator.clipboard.readText()")==key
         # QR link asks for consent before saving; then optional naming.
         link=await b.evaluate("(pub)=>GLIdentity.contactURL(pub)",key)
         await a.goto(link)
@@ -206,7 +216,11 @@ async def main():
         await a.get_by_text('reply',exact=True).wait_for()
         assert 'Bob' in await a.locator('.msg.in small').inner_text()
         print('PASS: saved sender names and authenticated WebRTC message',flush=True)
+        await a.set_viewport_size({'width':390,'height':844})
+        await a.wait_for_function("document.querySelector('#transfer').parentElement.id==='main'")
         await transfer(b,a)
+        await a.set_viewport_size({'width':1280,'height':720})
+        await a.wait_for_function("document.querySelector('#transfer').parentElement.id==='tele'")
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Offline recipient: connect should fail cleanly, retaining the contact.

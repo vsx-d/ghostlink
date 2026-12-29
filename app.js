@@ -29,8 +29,10 @@ const prettySize=n=>n>=1e6?(n/1e6).toFixed(1)+" MB":n>=1000?(n/1000).toFixed(1)+
 function renderTransfer(v){
   const s=v.state, busy=!!s&&["offered","incoming","sending","receiving"].includes(s.phase);
   $("attach").disabled=!v.available;
-  $("attach").title=v.available?"Attach file (50 MB max)":v.connected?(v.supported?"Finish the current file transfer":"Peer does not support file sharing"):"Connect to a peer to share files";
-  $("transfer").dataset.idle=String(!s);
+  $("attach").title=v.available?"Attach file ("+Math.floor(v.max/1e6)+" MB max)":v.connected?(v.supported?"Finish the current file transfer":"Peer does not support file sharing"):"Connect to a peer to share files";
+  $("transfer").dataset.idle=String(!s);$("transfer").dataset.phase=s?.phase||"idle";
+  $("file-request").hidden=s?.phase!=="incoming";
+  $("file-request-name").textContent=s?.phase==="incoming"?s.name+" · "+prettySize(s.size):"";
   $("transfer-name").hidden=!s;
   $("transfer-name").textContent=s?s.name+" · "+prettySize(s.size):"";
   $("transfer-status").textContent=s?({offered:"Waiting for acceptance",incoming:"Incoming file — accept or decline",sending:"Sending",receiving:"Receiving",complete:s.reason,declined:s.reason,cancelled:s.reason,failed:s.reason})[s.phase]:"Idle";
@@ -40,8 +42,7 @@ function renderTransfer(v){
   $("transfer-progress").value=pct;
   const eta=s?.rate&&s.bytes<s.size?Math.ceil((s.size-s.bytes)/s.rate):null;
   $("transfer-metrics").textContent=s?prettySize(s.bytes)+" / "+prettySize(s.size)+" · "+Math.floor(pct)+"%"+(busy&&s.rate?" · "+prettySize(Math.round(s.rate))+"/s"+(eta!==null?" · "+eta+"s left":""):""):"";
-  $("transfer-actions").hidden=!s;
-  $("file-accept").hidden=$("file-decline").hidden=s?.phase!=="incoming";
+  $("transfer-actions").hidden=!s||s.phase==="incoming";
   $("file-cancel").hidden=!busy||s?.phase==="incoming";
   $("file-download").hidden=!s?.blob;
   $("file-dismiss").hidden=!s||busy;
@@ -79,11 +80,13 @@ function ui(){
   $("temporary-mode").disabled=$("permanent-mode").disabled=!!conn||modeChanging;
   $("temporary-mode").setAttribute("aria-pressed",mode==="temporary");$("permanent-mode").setAttribute("aria-pressed",mode==="permanent");
   $("temporary-fields").hidden=$("remote-fields").hidden=mode==="permanent";$("permanent-fields").hidden=mode!=="permanent";
-  $("identity-label").textContent=identity?identity.id.slice(4,16):"Loading";$("my-qr").disabled=!identity;
+  $("identity-label").textContent=identity?identity.id.slice(4,12)+".....":"Loading";$("my-qr").disabled=$("copy-permanent").disabled=!identity;
   for(const b of document.querySelectorAll(".contact-connect"))b.disabled=!!conn||modeChanging;
   $("go").hidden=!!conn;$("stop").hidden=!conn;
   $("stop").textContent=conn&&!linked()?"Cancel":"Disconnect";
   $("code").disabled=!!conn;
+  $("code").hidden=$("remote-label").hidden=mode==="temporary"&&linked();
+  $("remote-fields").dataset.linked=String(mode==="temporary"&&linked());
   $("permanent-stop").hidden=mode!=="permanent"||!conn;$("permanent-stop").textContent=conn&&!linked()?"Cancel":"Disconnect";
   $("status").textContent=linked()?"Linked":conn?"Linking":"Standby";
   document.body.classList.toggle("live",linked());
@@ -588,7 +591,7 @@ async function startIdentityUI(){
     try{await navigator.clipboard.writeText(GI.contactURL(identity.pub));$("copy-identity").textContent="Copied";setTimeout(()=>$("copy-identity").textContent="Copy contact link",1500)}
     catch{prompt("Copy this public contact link:",GI.contactURL(identity.pub))}
   };
-  $("copy-code").onclick=()=>{if(identity)copyPublicCode(identity.pub)};
+  $("copy-code").onclick=$("copy-permanent").onclick=()=>{if(identity)copyPublicCode(identity.pub)};
   const mobile=matchMedia("(max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
   function reposition(){
     if(mobile.matches)$("main").insertBefore($("transfer"),$("notice"));else $("tele").append($("transfer"));
