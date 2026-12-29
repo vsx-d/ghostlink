@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.0.0 (unreleased)
+## 2.1.0 (development)
+- Consent-based 50 MB peer-to-peer file transfers, with chunked sending, progress, cancellation and explicit downloads.
+- Paperclip inside message input; transfer status below Peer RTT, or in the message channel on mobile.
+
+## 2.0.0
 - Temporary and permanent QR identity modes.
 - Non-extractable browser-local P-256 signing keys.
 - Contact links, saved contact names, and one-click connection attempts.

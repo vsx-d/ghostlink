@@ -91,6 +91,25 @@ async def main():
                 raise
             return p,errors
         a,ae=await page();b,be=await page();print('PASS: two isolated browsers registered with '+('public PeerJS' if LIVE else 'local test signaling'),flush=True)
+        async def transfer(sender, receiver):
+            await sender.locator('#attach:enabled').wait_for()
+            data=bytes((i*31)%256 for i in range(200001))
+            await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
+            await receiver.locator('#file-accept').wait_for()
+            await receiver.locator('#file-decline').click()
+            await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='Peer declined file.'")
+            await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
+            await receiver.locator('#file-accept').click()
+            await receiver.locator('#file-download').wait_for(timeout=30000)
+            await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='File delivered.'")
+            async with receiver.expect_download() as event:
+                await receiver.locator('#file-download').click()
+            download=await event.value
+            assert download.suggested_filename=='test.bin'
+            assert (await download.path()).read_bytes()==data
+            await receiver.locator('#file-dismiss').click()
+            await sender.locator('#file-dismiss').click()
+            print('PASS: declined file, accepted chunked transfer and byte-exact download',flush=True)
         # Temporary codes still support cross-context messaging.
         code=await b.locator('#me').inner_text()
         await a.locator('#code').fill(code);await a.locator('#go').click()
@@ -98,6 +117,7 @@ async def main():
         await a.wait_for_function("document.querySelector('#status').textContent==='Linked'")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
         await b.get_by_text('temporary test',exact=True).wait_for();assert await a.locator('#me').inner_text() in await b.locator('.msg.in small').inner_text();print('PASS: temporary chat',flush=True)
+        await transfer(a,b)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Permanent identities: share link, save, reconnect, verify, message.
@@ -186,6 +206,7 @@ async def main():
         await a.get_by_text('reply',exact=True).wait_for()
         assert 'Bob' in await a.locator('.msg.in small').inner_text()
         print('PASS: saved sender names and authenticated WebRTC message',flush=True)
+        await transfer(b,a)
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Offline recipient: connect should fail cleanly, retaining the contact.
@@ -218,6 +239,7 @@ async def main():
         await a.set_viewport_size({'width':390,'height':844})
         await a.wait_for_function("!document.querySelector('#network-details').open")
         assert not await a.locator('#tele').is_visible()
+        assert await a.evaluate("()=>document.querySelector('#transfer').parentElement.id==='main' && document.querySelector('#attach').parentElement.classList.contains('box')")
         assert not await a.locator('#srv').is_visible()
         await a.locator('#network-details summary').click()
         assert await a.locator('#srv').is_visible()

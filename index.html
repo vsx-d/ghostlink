@@ -207,6 +207,27 @@ dt{color:var(--dim)}dd{text-align:right;overflow-wrap:anywhere}
 .box{position:relative;min-width:0;flex:1;height:2.52em;border:1px solid var(--line);background:#0d0e0c}
 #text,#mirror{padding:.56em .62em}
 #send{min-width:4em;font-size:1.09em}
+#text,#mirror{padding-right:2.65em}
+#attach{position:absolute;top:0;right:0;height:100%;width:2.3em;display:grid;place-items:center;border:0;border-left:1px solid var(--line);background:transparent;color:var(--ink);padding:0;z-index:2}
+#attach svg{width:1.15em;height:1.15em}
+#attach:disabled{opacity:.35}
+#attach:not(:disabled):hover{background:#ead7a21a}
+#transfer{padding:var(--pad);border-top:1px dashed var(--line);min-width:0;flex-shrink:0}
+#transfer h3{font-size:.8em;letter-spacing:.07em;text-transform:uppercase;color:var(--dim);margin:0 0 .7em}
+#transfer h3 span{float:right;font-size:.85em}
+#transfer-name,#transfer-status{overflow-wrap:anywhere;font-size:.82em;margin:0 0 .35em}
+#transfer-status{color:var(--dim)}
+#transfer-progress{display:block;width:100%;height:.48em;appearance:none;border:1px solid var(--line);background:var(--bg);margin:.5em 0}
+#transfer-progress::-webkit-progress-bar{background:var(--bg)}
+#transfer-progress::-webkit-progress-value{background:var(--ink)}
+#transfer-progress::-moz-progress-bar{background:var(--ink)}
+#transfer-metrics{font-size:.72em;color:var(--ink);overflow-wrap:anywhere}
+#transfer-actions{display:flex;flex-wrap:wrap;gap:.35em;margin-top:.55em}
+#transfer-actions button{font-size:.78em;flex:1;padding:.4em .2em}
+#main #transfer{max-height:42%;overflow:auto}
+#main #transfer[data-idle=true]{display:none}
+#tele{overflow-y:auto}
+
 dialog h2{padding:0 0 .55em;margin-bottom:.6em}
 dialog p{font-weight:400}
 #noise{opacity:.13}
@@ -416,7 +437,7 @@ dialog p{font-weight:400}
 <div id="notice" role="status" hidden></div>
 </section>
 <section class="panel" id="entry">
-<div class="box"><div id="mirror" aria-hidden="true"></div><textarea id="text" aria-label="Message. Enter sends, Shift+Enter adds a line" maxlength="2000" spellcheck="false"></textarea></div>
+<div class="box"><div id="mirror" aria-hidden="true"></div><textarea id="text" aria-label="Message. Enter sends, Shift+Enter adds a line" maxlength="2000" spellcheck="false"></textarea><button type="button" id="attach" aria-label="Attach file, maximum 50 MB" title="Connect to a peer to share files" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11 11 20a5 5 0 0 1-7-7l11-11a3.5 3.5 0 0 1 5 5L9 18a2 2 0 0 1-3-3l9-9"/></svg></button><input id="file-input" type="file" hidden></div>
 <button id="send">Send</button>
 </section>
 <aside id="right-rail"><section class="panel" id="tele">
@@ -424,6 +445,12 @@ dialog p{font-weight:400}
 <dl><dt>Uptime</dt><dd id="up">00:00:00</dd><dt>Sent</dt><dd id="tx">0</dd><dt>Received</dt><dd id="rx">0</dd></dl>
 <div class="chart"><h3>Peer RTT <span>ms</span></h3>
 <canvas id="wave" width="360" height="180" aria-label="Round trip time"></canvas></div>
+<section id="transfer" data-idle="true" aria-label="File transfer">
+<h3>File transfer <span>50 MB max</span></h3>
+<p id="transfer-name" hidden></p><p id="transfer-status" role="status">Idle</p>
+<progress id="transfer-progress" max="100" value="0" aria-label="Transfer progress" hidden></progress><div id="transfer-metrics" hidden></div>
+<div id="transfer-actions" hidden><button id="file-accept" type="button" hidden>Accept</button><button id="file-decline" type="button" hidden>Decline</button><button id="file-cancel" type="button" hidden>Cancel</button><button id="file-download" type="button" hidden>Download</button><button id="file-dismiss" type="button" hidden>Dismiss</button></div>
+</section>
 
 </section>
 </aside>
@@ -435,6 +462,7 @@ dialog p{font-weight:400}
 <p>Open GHOSTLINK on both devices. Share your local code privately with one person.</p>
 <p>On the second device, enter that code under Remote code and press Connect. Accept the incoming request on the first device.</p>
 <p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Unknown means the check could not be verified.</p>
+<p>Use the paperclip to share a file of up to 50 MB. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
 <form method="dialog"><button>Close</button></form></dialog>
 <dialog id="request"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Incoming link</h2><p><strong id="caller"></strong> wants to chat. Accept only if you recognize the sender.</p><div class="row"><button id="decline">Decline</button><button id="accept">Accept</button></div><button id="request-save" hidden>Save contact</button></dialog>
@@ -697,5 +725,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <script src="./vendor/qr.js"></script>
 <script src="./identity.js"></script>
 <script src="./presence.js"></script>
+<script src="./files.js"></script>
 <script src="./app.js"></script>
 </html>

@@ -1,7 +1,7 @@
 name: GHOSTLINK regression tests
 on:
   push:
-    branches: [feature/crypto-contacts]
+    branches: [feature/crypto-contacts, dev]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,7 +23,8 @@ jobs:
         run: |
           node --check app.js
           node --check identity.js
-          node --test tests/identity.test.cjs
+          node --check files.js
+          node --test tests/identity.test.cjs tests/files.test.cjs
       - name: Install browser test dependencies
         run: |
           python -m pip install playwright aiohttp zxing-cpp pillow

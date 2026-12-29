@@ -24,6 +24,40 @@ const routeId=()=>mode==="permanent"?identity?.id:PREFIX+short;
 const stamp = () => new Date().toTimeString().slice(0,8);
 const linked = () => !!conn?.open && !!conn.accepted;
 const valid = code => /^[a-z]{3,7}\d{2,4}$/.test(code);
+const terminalFiles=GLFiles.create({send:(c,d)=>c.send(d),change:renderTransfer,notify:notice});
+const prettySize=n=>n>=1e6?(n/1e6).toFixed(1)+" MB":n>=1000?(n/1000).toFixed(1)+" KB":n+" B";
+function renderTransfer(v){
+  const s=v.state, busy=!!s&&["offered","incoming","sending","receiving"].includes(s.phase);
+  $("attach").disabled=!v.available;
+  $("attach").title=v.available?"Attach file (50 MB max)":v.connected?(v.supported?"Finish the current file transfer":"Peer does not support file sharing"):"Connect to a peer to share files";
+  $("transfer").dataset.idle=String(!s);
+  $("transfer-name").hidden=!s;
+  $("transfer-name").textContent=s?s.name+" · "+prettySize(s.size):"";
+  $("transfer-status").textContent=s?({offered:"Waiting for acceptance",incoming:"Incoming file — accept or decline",sending:"Sending",receiving:"Receiving",complete:s.reason,declined:s.reason,cancelled:s.reason,failed:s.reason})[s.phase]:"Idle";
+  const progress=!!s&&["sending","receiving","complete"].includes(s.phase);
+  const pct=s?(s.size?Math.min(100,100*s.bytes/s.size):s.phase==="complete"?100:0):0;
+  $("transfer-progress").hidden=$("transfer-metrics").hidden=!progress;
+  $("transfer-progress").value=pct;
+  const eta=s?.rate&&s.bytes<s.size?Math.ceil((s.size-s.bytes)/s.rate):null;
+  $("transfer-metrics").textContent=s?prettySize(s.bytes)+" / "+prettySize(s.size)+" · "+Math.floor(pct)+"%"+(busy&&s.rate?" · "+prettySize(Math.round(s.rate))+"/s"+(eta!==null?" · "+eta+"s left":""):""):"";
+  $("transfer-actions").hidden=!s;
+  $("file-accept").hidden=$("file-decline").hidden=s?.phase!=="incoming";
+  $("file-cancel").hidden=!busy||s?.phase==="incoming";
+  $("file-download").hidden=!s?.blob;
+  $("file-dismiss").hidden=!s||busy;
+}
+$("attach").onclick=()=>{if(terminalFiles.view().available)$("file-input").click()};
+$("file-input").onchange=e=>{const f=e.target.files?.[0];e.target.value="";if(f)terminalFiles.offer(f)};
+$("file-accept").onclick=()=>terminalFiles.accept();
+$("file-decline").onclick=()=>terminalFiles.decline();
+$("file-cancel").onclick=()=>terminalFiles.cancel();
+$("file-dismiss").onclick=()=>terminalFiles.dismiss();
+$("file-download").onclick=()=>{
+  const s=terminalFiles.view().state;if(!s?.blob)return;
+  const a=document.createElement("a"),url=URL.createObjectURL(s.blob);
+  a.href=url;a.download=s.name;a.rel="noopener";document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+};
 function notice(s) {
   clearTimeout(alertTimer);
   $("notice").hidden = !s;
@@ -61,7 +95,7 @@ function ui(){
 function drop(c,why) {
   if(!c || conn!==c)return;
   const was=c.accepted;
-  conn=null;since=0;clearTimeout(timer);
+  terminalFiles.disconnect();conn=null;since=0;clearTimeout(timer);
   if($("request").open)$("request").close();
   try{c.close()}catch{}
   if(was)add(why);else notice(why);
@@ -72,7 +106,7 @@ function ready(c){
   clearTimeout(timer);c.accepted=true;since=Date.now();tx=rx=0;
   $("tx").textContent=$("rx").textContent="0";
   $("log").replaceChildren();notice("");
-  add("Connected to "+c.name+".");ui();
+  add("Connected to "+c.name+".");terminalFiles.connect(c);ui();
   $("route").textContent=c.local?"Local":"Checking";
   if(!matchMedia("(pointer: coarse)").matches)$("text").focus();
 }
@@ -81,6 +115,7 @@ function deliver(c,d){
   if(d?.gl==="decline")return drop(c,"Connection declined or busy.");
   if(d?.gl==="accept" && !c.incoming)return ready(c);
   if(!c.accepted)return;
+  if(terminalFiles.message(c,d))return;
   if(d?.gl==="ping" && Number.isSafeInteger(d.id))return c.send({gl:"pong",id:d.id});
   if(d?.gl==="pong"){
     const t=pings.get(d.id),now=performance.now();pings.delete(d.id);
@@ -556,6 +591,7 @@ async function startIdentityUI(){
   $("copy-code").onclick=()=>{if(identity)copyPublicCode(identity.pub)};
   const mobile=matchMedia("(max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
   function reposition(){
+    if(mobile.matches)$("main").insertBefore($("transfer"),$("notice"));else $("tele").append($("transfer"));
     $("contact-details").open=!mobile.matches;
     $("network-details").open=!mobile.matches;
   }
