@@ -14,6 +14,13 @@ A two-person browser chat with a retro terminal interface, animated CRT grain, a
 - Responsive layouts for desktop, tablets, and phones
 - No persistent chat history in the app
 
+## Identity modes
+
+- **Temporary:** Share a short code for the current session; reloading creates a new code.
+- **Permanent QR:** Select Permanent QR, then My QR. Another person scans the QR with their phone camera or copies the contact link, enters a name and saves it. Select a saved contact to connect; both browsers need to be online in Permanent QR mode. Accept incoming requests before chatting.
+- The permanent identity uses a non-extractable ECDSA P-256 private key in IndexedDB; only the public key is shared. Contacts and mode preference are stored in localStorage. Deleting site data can erase the identity and contacts.
+- Permanent connections verify possession of the expected private key and bind proofs to WebRTC DTLS fingerprints. This protocol is experimental and not independently audited. No offline messaging or guaranteed signaling ID reservation is provided.
+
 ## Start chatting
 
 1. Open GHOSTLINK in a browser on both devices.
@@ -21,7 +28,7 @@ A two-person browser chat with a retro terminal interface, animated CRT grain, a
 3. Enter that code in **Remote code** and select **Connect**.
 4. Accept the incoming request on the other device and start chatting.
 
-The code changes when the page is refreshed. Refreshing also clears the displayed messages.
+The temporary code changes when the page is refreshed. The permanent identity is retained in browser storage. Refreshing also clears the displayed messages.
 
 ## Run locally
 
@@ -45,6 +52,12 @@ Open `http://localhost:8000` in your browser. An internet connection is needed f
 WebRTC data channels encrypt traffic in transit. Connection codes are short and do not verify a person's identity. Accept requests only from people you expect and avoid sharing sensitive information. Peers may be able to discover each other's network-facing IP addresses. Same-browser sessions use a local browser channel.
 
 The app depends on a public PeerJS signaling service for connections across devices. Some networks may prevent a connection, and cross-network reliability has not been verified. GHOSTLINK is a prototype and has not undergone a comprehensive security audit.
+
+## Development and releases
+
+See [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md). This branch is an unreleased candidate; the existing `main` remains the stable Pages deployment.
+
+Run `node --test tests/identity.test.cjs` for cryptographic and QR tests. Browser integration tests require Playwright, aiohttp and Chromium.
 
 ## Built with
 
