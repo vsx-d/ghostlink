@@ -39,8 +39,10 @@ async def main():
         for p in (a,b):
             await p.bring_to_front()
             await p.locator('#help').click()
-            await p.locator('#notifications-toggle').click()
-            assert await p.locator('#notifications-toggle').get_attribute('aria-pressed')=='true'
+            if await p.locator('#notifications-toggle').get_attribute('aria-pressed')!='true':
+                await p.locator('#notifications-toggle').click()
+            await p.locator('#notifications-toggle[aria-pressed=true]').wait_for(timeout=10000)
+            print('Notification consent enabled:',await p.evaluate('Notification.permission'),flush=True)
             await p.locator('#guide form button').click()
         async def background(front,back):
             await front.bring_to_front()
