@@ -94,6 +94,7 @@ dt{color:var(--dim)}dd{text-align:right;overflow-wrap:anywhere}
 #transfer-actions button{font-size:.78em;flex:1;padding:.4em .2em}
 #main #transfer{max-height:42%;overflow:auto}
 #main #transfer[data-idle=true]{display:none}
+#main #transfer[data-idle=true]:has(#relay-budget:not([hidden])){display:block}
 #tele{overflow-y:auto}
 
 dialog h2{padding:0 0 .55em;margin-bottom:.6em}
@@ -103,3 +104,9 @@ dialog p{font-weight:400}
  radial-gradient(ellipse at center,transparent 52%,#08070615 77%,#02020141),
  repeating-linear-gradient(to bottom,#08070308 0 1px,#fff3cb04 1px 2px,#09070447 2px 3px),
  repeating-linear-gradient(to right,#ffdaae03 0 1px,#0000000b 1px 2px,#01020915 2px 3px)}
+
+#notifications-toggle,#turn-setup{width:100%;padding:.5em;margin-top:.4em}
+#turn-form{display:grid;gap:.45em}
+#turn-form input,#turn-form select{width:100%;min-width:0;color:var(--ink);background:var(--bg);border:1px solid var(--line);font:inherit;padding:.35em}
+#turn-status,#relay-budget{overflow-wrap:anywhere}
+#relay-budget{font-size:.78em;margin:.25em 0}

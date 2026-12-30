@@ -21,7 +21,7 @@
 <button id="help" aria-label="How to connect" title="How to connect"><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2H16V4H20V8H22V16H20V20H16V22H8V20H4V16H2V8H4V4H8ZM9 9V7H15V11H12V14M12 16V18"/></svg></button>
 </header>
 <section class="panel" id="conn">
-<h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Connection</h2>
+<h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Connection<button id="connection-toggle" type="button" aria-label="Minimize connection" aria-expanded="true" aria-controls="mode-switch join diag contacts" title="Minimize connection"></button></h2>
 <div id="mode-switch" role="group" aria-label="Connection identity">
 <button id="temporary-mode" type="button" aria-pressed="true">Temporary</button>
 <button id="permanent-mode" type="button" aria-pressed="false">Permanent</button>
@@ -61,7 +61,8 @@
 <div class="chart"><h3>Peer RTT <span>ms</span></h3>
 <canvas id="wave" width="360" height="180" aria-label="Round trip time"></canvas></div>
 <section id="transfer" data-idle="true" aria-label="File transfer">
-<h3>File transfer <span>200 MB max</span></h3>
+<h3>File transfer <span id="transfer-limit">200 MB max</span></h3>
+<p id="relay-budget" class="identity-hint" hidden></p>
 <p id="transfer-name" hidden></p><p id="transfer-status" role="status">Idle</p>
 <progress id="transfer-progress" max="100" value="0" aria-label="Transfer progress" hidden></progress><div id="transfer-metrics" hidden></div>
 <div id="transfer-actions" hidden><button id="file-cancel" type="button" hidden>Cancel</button><button id="file-download" type="button" hidden>Download</button><button id="file-dismiss" type="button" hidden>Dismiss</button></div>
@@ -78,9 +79,14 @@
 <p>Open GHOSTLINK on both devices. Share your local code privately with one person.</p>
 <p>On the second device, enter that code under Remote code and press Connect. Accept the incoming request on the first device.</p>
 <p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Unknown means the check could not be verified.</p>
-<p>Use the paperclip to share a file of up to 200 MB. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
+<p>Use the paperclip to share files up to 200 MB each on a direct connection. Relay or unverified routes have a combined 20 MB file budget per chat session. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
+<p>Interrupted accepted sessions can reconnect for up to two minutes while both terminals remain open. Explicit disconnect or Cancel stops recovery on this device; interrupted files must be sent again.</p>
+<p>Enable background alerts for incoming requests, messages, file offers, completed transfers and successful reconnection. Alerts omit private content and require this terminal to stay open.</p>
+<button id="turn-setup" type="button">TURN setup (dev)</button>
+<button id="notifications-toggle" type="button" aria-pressed="false">Enable notifications</button><p id="notifications-status" class="identity-hint" role="status"></p>
 <form method="dialog"><button>Close</button></form></dialog>
+<dialog id="turn-dialog"><h2>Private TURN setup</h2><p class="identity-hint">Dev only. Credentials stay in this tab’s memory until refresh or Clear. Use your Metered TURN credential, not your account secret.</p><form id="turn-form" autocomplete="off"><label for="turn-user">TURN username</label><input id="turn-user" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256" required><label for="turn-password">TURN password</label><input id="turn-password" type="password" autocomplete="off" maxlength="256" required><label for="turn-region">Region</label><select id="turn-region"><option value="global">Global (automatic)</option><option value="standard">Standard</option></select><p id="turn-status" role="status"></p><button>Apply and reconnect server</button><button type="button" id="turn-clear">Clear TURN configuration</button><button type="button" id="turn-close">Close</button></form></dialog>
 <dialog id="request"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 8H6a4 4 0 0 0 0 8h3m6 0h3a4 4 0 0 0 0-8h-3M7 12h10"/></svg>Incoming link</h2><p><strong id="caller"></strong> wants to chat. Accept only if you recognize the sender.</p><div class="row"><button id="decline">Decline</button><button id="accept">Accept</button></div><button id="request-save" hidden>Save contact</button></dialog>
 <div id="credits" hidden><div class="frame panel">
 <header><h1>Developer profile</h1><button id="back" aria-label="Return to terminal">Exit</button></header>
@@ -335,11 +341,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <script src="./js/identity.js"></script>
 <script src="./js/presence.js"></script>
 <script src="./js/transport.js"></script>
+<script src="./js/relay.js"></script>
 <script src="./js/file-legacy.js"></script>
 <script src="./js/file-binary.js"></script>
 <script src="./js/file-transfer.js"></script>
 <script src="./js/app.js"></script>
 <script src="./js/messaging.js"></script>
+<script src="./js/reconnect.js"></script>
+<script src="./js/notifications.js"></script>
 <script src="./js/connection.js"></script>
 <script src="./js/telemetry.js"></script>
 <script src="./js/crt.js"></script>

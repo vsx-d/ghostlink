@@ -1,9 +1,15 @@
 const terminalFiles=GLFiles.create({send:(c,d)=>c.send(d),change:renderTransfer,notify:notice});
 const prettySize=n=>n>=1e6?(n/1e6).toFixed(1)+" MB":n>=1000?(n/1000).toFixed(1)+" KB":n+" B";
 function renderTransfer(v){
-  const s=v.state, busy=!!s&&["offered","incoming","sending","receiving"].includes(s.phase);
+  const s=v.state;GN.transfer(s);
+  const busy=!!s&&["offered","incoming","sending","receiving"].includes(s.phase);
   $("attach").disabled=!v.available;
-  $("attach").title=v.available?"Attach file ("+Math.floor(v.max/1e6)+" MB max)":v.connected?(v.supported?"Finish the current file transfer":"Peer does not support file sharing"):"Connect to a peer to share files";
+  const restricted=v.budget?.restricted,remaining=v.budget?.remaining||0;
+  $("transfer-limit").textContent=restricted?"20 MB/session":"200 MB max";
+  $("relay-budget").hidden=!restricted;
+  $("relay-budget").textContent=restricted?prettySize(remaining)+" of 20 MB left"+(v.budget.route==="unknown"?" (checking route)":""):"";
+  $("attach").setAttribute("aria-label",restricted?"Attach file, "+prettySize(remaining)+" relay session budget remaining":"Attach file, maximum 200 MB");
+  $("attach").title=v.available?"Attach file ("+prettySize(v.max)+" max)":restricted&&remaining===0?"Relay session file budget reached":v.connected?(v.supported?"Finish the current file transfer":"Peer does not support file sharing"):"Connect to a peer to share files";
   $("transfer").dataset.idle=String(!s);$("transfer").dataset.phase=s?.phase||"idle";
   $("file-request").hidden=s?.phase!=="incoming";
   $("file-request-name").textContent=s?.phase==="incoming"?s.name+" · "+prettySize(s.size):"";
@@ -22,8 +28,8 @@ function renderTransfer(v){
   $("file-dismiss").hidden=!s||busy;
 }
 $("attach").onclick=()=>{if(terminalFiles.view().available)$("file-input").click()};
-$("file-input").onchange=e=>{const f=e.target.files?.[0];e.target.value="";if(f)terminalFiles.offer(f)};
-$("file-accept").onclick=()=>terminalFiles.accept();
+$("file-input").onchange=async e=>{const f=e.target.files?.[0],c=conn;e.target.value="";if(!f||!c)return;await refreshFileRoute(c);if(conn===c)terminalFiles.offer(f)};
+$("file-accept").onclick=async()=>{const c=conn;if(!c)return;await refreshFileRoute(c);if(conn===c)terminalFiles.accept()};
 $("file-decline").onclick=()=>terminalFiles.decline();
 $("file-cancel").onclick=()=>terminalFiles.cancel();
 $("file-dismiss").onclick=()=>terminalFiles.dismiss();
@@ -56,7 +62,7 @@ document.addEventListener("selectionchange",mirror);
 function send(){
   const t=$("text"),text=t.value.trim();if(!text)return;
   if(!linked())return notice("Connect to a peer first. Your draft is still here.");
-  try{conn.send(text)}catch{return drop(conn,"Link closed. Message not sent.")}
+  try{conn.send(text)}catch{return lost(conn,"Link closed. Message not sent.")}
   add(text,"out");$("tx").textContent=++tx;t.value="";mirror();
 }
 $("send").onclick=()=>{send();$("text").focus()};

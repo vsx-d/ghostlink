@@ -1,25 +1,63 @@
-function drop(c,why) {
+// Retain the bundled PeerJS servers, and allow TCP to the same TURN hosts
+// for clients whose mobile network blocks UDP. Do not mutate PeerJS defaults.
+let privateTurn=null;
+function peerOptions(){
+  const base=window.peerjs?.util?.defaultConfig;
+  if(privateTurn)return {secure:true,config:{...base,iceServers:GLRelay.meteredServers(privateTurn.username,privateTurn.credential,privateTurn.region),iceTransportPolicy:"all"}};
+  if(!base?.iceServers)return {secure:true};
+  const iceServers=base.iceServers.map(server=>{
+    const urls=[].concat(server.urls);
+    const tcp=urls.filter(url=>/^turn:[^?]+$/i.test(url)).map(url=>url+"?transport=tcp");
+    return tcp.length?{...server,urls:[...new Set([...urls,...tcp])]}:server;
+  });
+  return {secure:true,config:{...base,iceServers}};
+}
+function linkStage(c,message){
+  if(conn!==c||c.resuming||c.accepted||!c.auth)return;
+  clearTimeout(alertTimer);
+  $("notice").textContent=message;$("notice").hidden=false;
+}
+function routeFailure(c){
+  if(!c.auth||c.resuming||c.accepted||c.local)return "Link failed. Check your network.";
+  if(c.open)return c.verified?"Peer left before accepting.":"The link closed during identity verification. Retry on both devices.";
+  if(!c.incoming&&!c.pc?.remoteDescription)return "No answer from the remote browser. Check that Permanent is online on both devices.";
+  if(c.pc?.iceConnectionState==="connected"||c.pc?.iceConnectionState==="completed")return "WebRTC connected but the data channel did not open. Retry on both devices.";
+  return c.hasRelay?"No working WebRTC route. Switch networks and try again.":"No working WebRTC route. No local TURN relay was found. Try the same Wi-Fi or another network.";
+}
+function openingFailed(c){
+  if(conn!==c||c.accepted)return;
+  const why=routeFailure(c);
+  if(c.resuming)return lost(c,why);
+  if(c.auth)add(why);
+  drop(c,why);
+}
+function drop(c,why,keepRecovery=false,closeDelay=0) {
   if(!c || conn!==c)return;
   const was=c.accepted;
+  if(!keepRecovery)clearRecovery();
   terminalFiles.disconnect();conn=null;since=0;clearTimeout(timer);
   if($("request").open)$("request").close();
-  try{c.close()}catch{}
+  const close=()=>{try{c.close()}catch{}};if(closeDelay)setTimeout(close,closeDelay);else close();
   if(was)add(why);else notice(why);
   $("route").textContent="--";$("up").textContent="00:00:00";resetRtt();ui();
 }
 function ready(c){
   if(conn!==c || c.accepted || (c.auth&&!c.verified))return;
-  clearTimeout(timer);c.accepted=true;since=Date.now();tx=rx=0;
-  $("tx").textContent=$("rx").textContent="0";
-  $("log").replaceChildren();notice("");
-  add("Connected to "+c.name+".");terminalFiles.connect(c);ui();
+  clearTimeout(timer);c.accepted=true;c.connectedAt=performance.now();since=Date.now();
+  if(!c.resuming){tx=rx=0;$("tx").textContent=$("rx").textContent="0";$("log").replaceChildren()}
+  clearRecovery();notice("");
+  add((c.resuming?"Reconnected to ":"Connected to ")+c.name+".");terminalFiles.connect(c);offerRecovery(c);ui();
   $("route").textContent=c.local?"Local":"Checking";
+  refreshFileRoute(c);
+  if(c.resuming)GN.alert("reconnected");
   if(!matchMedia("(pointer: coarse)").matches)$("text").focus();
 }
 function deliver(c,d){
   if(conn!==c)return;
-  if(d?.gl==="decline")return drop(c,"Connection declined or busy.");
-  if(d?.gl==="accept" && !c.incoming)return ready(c);
+  if(d?.gl==="bye"){if(c.resuming&&!c.accepted)return;return drop(c,"Peer disconnected.")}
+  if(d?.gl==="decline")return c.resuming?lost(c,"Peer not ready for recovery."):drop(c,"Connection declined or busy.");
+  if(typeof d?.gl==="string"&&d.gl.startsWith("resume-"))return resumeMessage(c,d);
+  if(d?.gl==="accept" && !c.incoming&&!c.resuming)return ready(c);
   if(!c.accepted)return;
   if(terminalFiles.message(c,d))return;
   if(d?.gl==="ping" && Number.isSafeInteger(d.id))return c.send({gl:"pong",id:d.id});
@@ -28,15 +66,16 @@ function deliver(c,d){
     if(t===undefined||now-t>5000)return;
     samples=[...samples,now-t].slice(-60);lastPong=now;return plot();
   }
-  if(typeof d==="string"){$("rx").textContent=++rx;add(d.slice(0,2000),"in")}
+  if(typeof d==="string"){$("rx").textContent=++rx;add(d.slice(0,2000),"in");GN.alert("message")}
 }
 function reserve(c){
   conn=c;resetRtt();notice("");ui();
-  timer=setTimeout(()=>drop(c,c.open?"No answer. Check the code and try again.":"Link timed out. Try a different network."),30000);
+  linkStage(c,c.incoming?"Finding a network route to the caller…":"Contacting the other browser…");
+  timer=setTimeout(()=>c.resuming?lost(c,"Recovery attempt timed out."):c.auth?openingFailed(c):drop(c,"Link timed out. Try a different network."),c.resuming?Math.max(1,Math.min(12000,recovery.until-Date.now())):c.auth?22000:30000);
 }
 function showRequest(c){
   if(conn!==c)return;
-  $("guide").close();updateRequestName(c);$("request").showModal();
+  $("guide").close();$("turn-dialog").close();updateRequestName(c);$("request").showModal();GN.alert("request");
 }
 async function handleAuth(c,d){
   if(conn!==c)return;
@@ -53,64 +92,102 @@ async function handleAuth(c,d){
     if(conn!==c)return;
     c.verified=true;
     c.name=senderName(c)+" [verified key]";
-    if(c.incoming)showRequest(c);
+    if(!resumeOpened(c)){
+      clearTimeout(timer);
+      timer=setTimeout(()=>drop(c,"Request expired."),45000);
+      linkStage(c,c.incoming?"Identity verified. Review the incoming request.":"Identity verified. Waiting for the other person to accept…");
+      if(c.incoming)showRequest(c);
+    }
     return;
   }
   if(d?.gl==="decline")return deliver(c,d);
   if(!c.verified)throw Error("Unverified peer");
-  deliver(c,d);
+  return deliver(c,d);
 }
 function opened(c){
   if(c!==conn)return c.close();
+  if(c.open)return;
   c.open=true;
   clearTimeout(timer);
-  timer=setTimeout(()=>drop(c,"Request expired."),45000);
+  timer=setTimeout(()=>c.resuming?lost(c,"Recovery handshake timed out."):drop(c,"Request expired."),c.resuming?Math.max(1,Math.min(10000,recovery.until-Date.now())):45000);
   if(c.auth){
-    try{c.hello=GI.hello(identity);c.send(c.hello)}catch{drop(c,"Identity handshake failed.")}
-  }else if(c.incoming){showRequest(c)}else if(!c.modern)ready(c);
+    if(!c.resuming){
+      linkStage(c,"Network connected. Verifying the permanent ID…");
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        if(conn!==c||c.verified)return;
+        const reason="Identity verification timed out. Refresh both browsers and retry in Permanent mode.";
+        add(reason);drop(c,reason);
+      },12000);
+    }
+    try{c.hello=GI.hello(identity);c.send(c.hello)}catch{c.resuming?lost(c,"Identity handshake failed."):drop(c,"Identity handshake failed.")}
+  }else if(!resumeOpened(c)){if(c.incoming)showRequest(c);else if(!c.modern)ready(c)}
 }
 $("accept").onclick=()=>{const c=conn;$("request").close();if(!c|| (c.auth&&!c.verified))return;c.send({gl:"accept"});ready(c)};
 function decline(){const c=conn;if(!c)return;c.send({gl:"decline"});drop(c,"Request declined.")}
 $("decline").onclick=decline;
 $("request").oncancel=e=>{e.preventDefault();decline()};
-$("stop").onclick=()=>drop(conn,linked()?"You disconnected.":"Connection cancelled.");
+$("stop").onclick=()=>intentionalStop(linked()?"You disconnected.":recovery?"Reconnection cancelled.":"Connection cancelled.");
 $("permanent-stop").onclick=$("stop").onclick;
 function attachRemote(raw,c){
   c.close=()=>{raw.close();if(raw.peerConnection?.connectionState!=="closed")raw.peerConnection?.close()};c.send=d=>raw.send(d);
+  c.pc=raw.peerConnection;
+  if(c.pc){
+    c.pc.addEventListener?.("icecandidate",event=>{
+      if(event.candidate?.type==="relay")c.hasRelay=true;
+    });
+    c.pc.addEventListener?.("iceconnectionstatechange",()=>{
+      if(conn!==c)return;
+      if(c.accepted){if(c.pc.iceConnectionState==="failed")return lost(c,"Network route failed.");refreshFileRoute(c);return}
+      if(c.open)return;
+      const state=c.pc.iceConnectionState;
+      if(state==="checking")linkStage(c,"Checking direct and relay routes…");
+      if(state==="connected"||state==="completed")linkStage(c,"Opening the secure data channel…");
+      if(state==="failed")openingFailed(c);
+    });
+  }
   raw.on("open",()=>{c.pc=raw.peerConnection;opened(c)});
-  raw.on("data",d=>{
-    if(!c.auth)return deliver(c,d);
-    c.authQueue=(c.authQueue||Promise.resolve()).then(()=>handleAuth(c,d)).catch(()=>drop(c,"Identity verification failed. No messages accepted."));
-  });
-  raw.on("close",()=>drop(c,"Link closed."));
-  raw.on("error",()=>drop(c,"Link failed. Check your network."));
-  raw.on("iceStateChanged",s=>{if(s==="failed")drop(c,"Network blocked the link. Try another network.")});
+  raw.on("data",d=>queueData(c,d));
+  raw.on("close",()=>c.auth&&!c.open?openingFailed(c):lost(c,"Link closed."));
+  raw.on("error",()=>c.auth&&!c.open?openingFailed(c):lost(c,"Link failed. Check your network."));
+  raw.on("iceStateChanged",s=>{if(s==="failed")c.auth&&!c.open?openingFailed(c):lost(c,"Network blocked the link. Try another network.")});
+  // A fast peer can already be open by the time application listeners attach.
+  if(raw.open&&!c.open)opened(c);
+}
+function queueData(c,d){
+  c.authQueue=(c.authQueue||Promise.resolve()).then(()=>c.auth?handleAuth(c,d):deliver(c,d))
+    .catch(()=>c.resuming?lost(c,"Recovery verification failed."):drop(c,"Identity or session verification failed. No messages accepted."));
 }
 function incoming(raw){
   const name=raw.peer.replace(/^vchat-/,"");
-  if(conn || (mode==="permanent"?!permanentId(raw.peer):!valid(name))){raw.on("open",()=>{raw.send({gl:"decline"});raw.close()});return}
-  const c={name,incoming:true,auth:mode==="permanent",remoteId:raw.peer};reserve(c);attachRemote(raw,c);
+  const c={name,incoming:true,auth:mode==="permanent",remoteId:raw.peer,local:false};
+  const retry=raw.label===RESUME_LABEL;
+  if(conn || (mode==="permanent"?!permanentId(raw.peer):!valid(name)) || (retry?!recoveryCandidate(c):!!recovery)){
+    raw.on("open",()=>{try{raw.send({gl:"decline"})}finally{raw.close()}});return
+  }
+  reserve(c);attachRemote(raw,c);
 }
 function boot(){
-  clearTimeout(serverTimer);
+  clearTimeout(serverTimer);clearTimeout(signalRetryTimer);signalRetryTimer=null;
   const old=peer;peer=null;old?.destroy();
   $("srv").textContent="Starting";ui();
   if(!window.Peer||!routeId()){$("srv").textContent="Offline";return ui()}
-  const p=peer=new Peer(routeId(),{secure:true});
-  const offline=()=>{if(peer!==p)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui()};
+  const p=peer=new Peer(routeId(),peerOptions());
+  const offline=(retry=true)=>{if(peer!==p||shuttingDown)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui();if(retry)signalBackoff(p)};
   serverTimer=setTimeout(()=>{if(!p.open)offline()},8500);
-  p.on("open",()=>{if(peer!==p)return;clearTimeout(serverTimer);$("srv").textContent="Online";if(!conn)add(mode==="permanent"?"Ready. Share your permanent QR or select a contact.":"Ready. Share your code.");ui()});
-  p.on("connection",incoming);
-  p.on("disconnected",offline);
+  p.on("open",()=>{if(peer!==p)return;clearTimeout(serverTimer);signalRestored();$("srv").textContent="Online";if(!conn)add(mode==="permanent"?"Ready. Share your permanent QR or select a contact.":"Ready. Share your code.");ui()});
+  p.on("connection",raw=>{if(peer===p)incoming(raw);else raw.close()});
+  p.on("disconnected",()=>offline());
+  p.on("close",()=>offline());
   p.on("error",e=>{
     if(peer!==p)return;
-    if(e.type==="unavailable-id"){if(mode==="permanent"){offline();notice("Permanent route unavailable. Close other tabs or retry later.");return}short=newCode();notice("Code already taken. New code generated.");return boot()}
-    if(e.type==="peer-unavailable"){if(conn && !conn.open&&!conn.local)drop(conn,conn.auth?"Contact offline or route unavailable. Try again later.":"No one is online with that code.");return}
+    if(e.type==="unavailable-id"){clearTimeout(serverTimer);if(mode==="permanent"){clearTimeout(signalRetryTimer);signalRetryTimer=null;offline(false);notice("Permanent route unavailable. Close other tabs or retry later.");return}if(recovery){clearRecovery();if(conn)drop(conn,"Temporary code no longer available.");else add("Recovery cancelled: temporary code no longer available.")}short=newCode();notice("Code already taken. New code generated.");return boot()}
+    if(e.type==="peer-unavailable"){if(conn && !conn.open&&!conn.local&&(!e.peer||e.peer===(conn.remoteId||PREFIX+conn.name))){const c=conn;const why=c.auth?"Contact offline or route unavailable. Try again later.":"No one is online with that code.";c.resuming?lost(c,why):drop(c,why)}return}
     if(!p.open)offline();
   });
 }
-$("retry").onclick=boot;
-window.addEventListener("online",()=>{if(!conn&&!peer?.open)boot()});
+$("retry").onclick=()=>{if(!linked()||conn.local)boot();else if(peer)signalBackoff(peer)};
+window.addEventListener("online",()=>{if(!peer?.open){if(linked()&&!conn.local){if(peer)signalBackoff(peer)}else boot()}if(recovery&&!conn)scheduleRecovery(true)});
 // Same-browser sessions use a per-session channel, separate from network connections.
 function signal(c,kind){
   bus?.postMessage({to:c.name,from:short,id:c.id,kind});
@@ -121,27 +198,27 @@ function setupLocal(c){
   c.close=()=>{channel.postMessage({gl:"close"});channel.close()};
   c.send=d=>channel.postMessage(d);
   channel.onmessage=({data})=>{
-    if(data?.gl==="close")drop(c,"Link closed.");
-    else deliver(c,data);
+    if(data?.gl==="close")lost(c,"Link closed.");
+    else queueData(c,data);
   };
   opened(c);
 }
 function receive({data:m}){
   if(mode!=="temporary"||m?.to!==short || !valid(m.from)||typeof m.id!=="string")return;
   const c=conn;
-  if(m.kind==="find"){
-    const incoming={name:m.from,id:m.id,incoming:true};
-    if(c)return signal(incoming,"busy");
+  if(m.kind==="find"||m.kind==="resume-find"){
+    const incoming={name:m.from,id:m.id,incoming:true,local:true};
+    if(c||(m.kind==="resume-find"?!recoveryCandidate(incoming):!!recovery))return signal(incoming,"busy");
     reserve(incoming);setupLocal(incoming);signal(incoming,"found");
     return;
   }
   if(!c || !c.seeking || c.id!==m.id || m.from!==c.name)return;
-  if(m.kind==="busy")return drop(c,"Peer is busy.");
+  if(m.kind==="busy")return c.resuming?lost(c,"Peer not ready for recovery."):drop(c,"Peer is busy.");
   if(m.kind==="found")setupLocal(c);
 }
 try{bus=new BroadcastChannel("ghostlink-signaling-v1");bus.onmessage=receive}catch{}
 $("join").onsubmit=e=>{
-  e.preventDefault();if(conn||mode!=="temporary")return;
+  e.preventDefault();if(busyLink()||mode!=="temporary")return;
   const name=$("code").value.trim().toLowerCase();
   if(!valid(name))return notice("Enter a word followed by two to four digits.");
   if(name===short)return notice("That’s your local code. Enter the other person’s code.");

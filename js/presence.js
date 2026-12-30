@@ -43,7 +43,7 @@ window.GLPresence = (() => {
     if(!desired||!window.Peer)return;
     const own=context.identity;
     try{
-      const owner=p=new Peer(desired,{secure:true});currentId=desired;
+      const owner=p=new Peer(desired,peerOptions());currentId=desired;
       owner.on("open",()=>{if(p===owner&&expanded)refresh()});
       owner.on("connection",raw=>{if(p!==owner)disposeRaw(raw);else responder(raw,owner,own)});
       owner.on("disconnected",()=>{if(p===owner)stopChecks(true)});

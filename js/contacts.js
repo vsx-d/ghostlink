@@ -33,7 +33,7 @@ function renderContacts(){
   GLPresence.setContacts(contacts);ui();
 }
 async function chooseMode(next){
-  if(conn||modeChanging)return false;
+  if(busyLink()||modeChanging)return false;
   if(next===mode&& (next==="temporary"||identity))return true;
   modeChanging=true;ui();
   try{
@@ -47,7 +47,7 @@ async function chooseMode(next){
   finally{modeChanging=false;ui()}
 }
 async function connectContact(item){
-  if(conn||modeChanging)return;
+  if(busyLink()||modeChanging)return;
   if(!await chooseMode("permanent"))return;
   if(item.pub===identity.pub)return notice("This is your own identity.");
   // Wait for registration on the signaling server before dialing.
@@ -56,7 +56,7 @@ async function connectContact(item){
     notice("Registering permanent identity. Please wait...");
     await new Promise(resolve=>{let t=setTimeout(resolve,8500);p?.once("open",()=>{clearTimeout(t);resolve()})});
   }
-  if(conn||mode!=="permanent"||peer!==p)return;
+  if(busyLink()||mode!=="permanent"||peer!==p)return;
   if(!peer?.open||peer.disconnected)return notice("Signaling unavailable. Retry the server and reconnect.");
   const c={name:item.name,auth:true,expectedPub:item.pub,remoteId:item.id,modern:true,close(){}};
   reserve(c);

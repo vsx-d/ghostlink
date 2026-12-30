@@ -25,24 +25,30 @@ function plot() {
   $("avg_").textContent = fmt(samples.reduce((a, b) => a + b, 0) / n);
   $("max_").textContent = fmt(Math.max(...samples));
 }
-function resetRtt() { samples = []; pings.clear(); plot(); }
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&linked())conn.connectedAt=performance.now()});
+function resetRtt() { samples = []; pings.clear(); lastPong=0; plot(); }
 
+async function refreshFileRoute(c){
+ if(!c?.accepted)return;
+ if(c.local){terminalFiles.setRoute(c,"local");return}
+ const run=c.statsRun=(c.statsRun||0)+1;
+ let route="unknown";
+ try{if(c.pc&&["connected","completed"].includes(c.pc.iceConnectionState))route=GLRelay.selectedRoute(await c.pc.getStats())}catch{}
+ if(conn!==c||run!==c.statsRun)return;
+ if(c.pc&&!["connected","completed"].includes(c.pc.iceConnectionState))route="unknown";
+ $("route").textContent=route==="relay"?"Relayed":route==="direct"?"Direct":"Checking";
+ terminalFiles.setRoute(c,route);
+}
 setInterval(async()=>{
   $("clock").textContent=stamp();
   $("up").textContent=new Date(since?Date.now()-since:0).toISOString().slice(11,19);
   if(!$("credits").hidden)syncCounters();
   if(!linked())return;
   const c=conn,now=performance.now();
+  if(!document.hidden&&now-(lastPong||c.connectedAt)>30000&&now-c.connectedAt>30000)return lost(c,"Peer stopped responding.");
   pings.forEach((t,id)=>{if(now-t>5000)pings.delete(id)});
-  pings.set(++pingId,now);try{c.send({gl:"ping",id:pingId})}catch{return drop(c,"Link closed.")}plot();
-  if(!c.pc||c.local)return;
-  try{
-    const stats=await c.pc.getStats();if(conn!==c)return;
-    stats.forEach(r=>{
-      if(r.type!=="candidate-pair"||!r.nominated||r.state!=="succeeded")return;
-      $("route").textContent=[r.localCandidateId,r.remoteCandidateId].some(id=>stats.get(id)?.candidateType==="relay")?"Relayed":"Direct";
-    });
-  }catch{}
+  pings.set(++pingId,now);try{c.send({gl:"ping",id:pingId})}catch{return lost(c,"Link closed.")}plot();
+  refreshFileRoute(c);
 },1000);
 function syncCounters(){
   for(const k of ["up","tx","rx"])$("profile-"+k).textContent=$(k).textContent;

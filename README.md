@@ -26,12 +26,19 @@ A two-person browser chat and peer-to-peer file sharing app with a retro termina
 
 ## Start chatting
 
+On mobile, tap the Connection heading to collapse or expand its controls without interrupting your active chat. The desktop panel remains expanded.
+
 1. Open GHOSTLINK in a browser on both devices.
 2. Share one person's local code privately with the other person.
 3. Enter that code in **Remote code** and select **Connect**.
 4. Accept the incoming request on the other device and start chatting.
 
 The temporary code changes when the page is refreshed. The permanent identity is retained in browser storage. Refreshing also clears the displayed messages.
+
+## TURN testing (dev)
+In both dev browsers, open Help → TURN setup (dev). Enter your Metered TURN username and password (not the account API secret), select your credential's region, and apply. The page registers again using the same mode; wait for Server Online. The credentials live only in page memory and are cleared on reload or by Clear. Never commit credentials to this repository.
+
+The selected WebRTC route is shown in Network. Direct and local routes allow up to 200 MB per file; a relayed or unverified route uses a combined 20 MB (decimal) file budget across both directions, with no file-count limit. A file's full declared size is reserved when accepted, including cancelled transfers. Declined offers do not consume the budget. The budget is retained during automatic session recovery, and once a relay has been used the session remains restricted. Earlier accepted files in that same session count toward the budget if the route later becomes relayed or unknown. A new manually established chat starts a new session. These client-side limits do not enforce a provider-wide quota or protect against credential abuse. Use the dev setup only for controlled testing.
 
 ## Run locally
 
@@ -74,3 +81,9 @@ The v3 file protocol opens a second ordered data channel on the existing authent
 ## Built with
 
 HTML, CSS, JavaScript, PeerJS, WebRTC, and the Canvas API.
+
+### Automatic reconnection and notifications (v3.1)
+
+Interruptions to an accepted session trigger bounded retries for up to two minutes when both peers use v3.1. The original caller automatically redials; the receiver verifies a fresh transport-bound session proof and, for permanent IDs, repeats identity authentication. Explicit disconnect and Cancel stop local recovery. A disconnected remote terminal may continue its bounded retries until it times out. Chat stays in the current tabs; file transfers interrupted by loss must be restarted. Signaling is repaired independently with backoff.
+
+Enable private desktop/mobile alerts under the **?** help button. Background incoming messages, connection requests, file offers, completed transfers and successful reconnections produce generic notifications without names, message text or file names. Repeated file progress updates do not generate additional alerts. Requires a supported secure browser and permission. The terminal must remain open and able to run; there is no push service, offline delivery or reliable notification when the browser suspends/closes the app.

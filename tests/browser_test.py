@@ -91,13 +91,36 @@ async def main():
                 raise
             return p,errors
         a,ae=await page();b,be=await page();print('PASS: two isolated browsers registered with '+('public PeerJS' if LIVE else 'local test signaling'),flush=True)
+        async def enable_alert_capture(p):
+            await p.evaluate("""()=>{
+              window.__notificationCalls=[];
+              window.Notification=class {
+                static permission='granted';
+                static async requestPermission(){return 'granted'}
+                constructor(title,opts){window.__notificationCalls.push({title,...opts})}
+                close(){}
+              };
+              Object.defineProperty(document,'hidden',{configurable:true,value:true});
+              Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined});
+            }""")
+            await p.locator('#help').click()
+            if await p.locator('#notifications-toggle').get_attribute('aria-pressed')!='true':
+                await p.locator('#notifications-toggle').click()
+            await p.locator('#guide form button').click()
+        async def stop_alert_capture(p):
+            await p.locator('#help').click()
+            await p.locator('#notifications-toggle').click()
+            await p.locator('#guide form button').click()
+            await p.evaluate("()=>{delete document.hidden;delete navigator.serviceWorker}")
         async def transfer(sender, receiver, size=200001):
+            for p in (sender,receiver): await enable_alert_capture(p)
             await sender.locator('#attach:enabled').wait_for()
             assert await sender.evaluate("()=>terminalFiles.view().protocol==='binary'")
             assert await receiver.evaluate("()=>terminalFiles.view().protocol==='binary'")
             data=(bytes((i*31)%256 for i in range(256)) * (size//256+1))[:size]
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
             await receiver.locator('#file-accept').wait_for()
+            await receiver.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-file').length===1")
             assert await receiver.evaluate("()=>document.querySelector('#file-request').parentElement.id==='main' && document.querySelector('#file-request').getBoundingClientRect().bottom<=document.querySelector('#entry').getBoundingClientRect().top")
             # On desktop consent is in chat, but transfer status stays below Peer RTT.
             if (receiver.viewport_size['width']>780):
@@ -107,11 +130,17 @@ async def main():
             await sender.locator('#file-input').set_input_files({'name':'test.bin','mimeType':'application/octet-stream','buffer':data})
             import time
             start=time.monotonic()
+            await receiver.locator('#file-accept').wait_for()
+            await receiver.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-file').length===2")
             await receiver.locator('#file-accept').click()
             await receiver.locator('#file-download').wait_for(timeout=90000)
             seconds=time.monotonic()-start
             print(f'Binary WebRTC benchmark: {len(data)/1e6:.2f} MB in {seconds:.2f}s; {len(data)/1e6/max(seconds,0.001):.2f} MB/s',flush=True)
             await sender.wait_for_function("document.querySelector('#transfer-status').textContent==='File delivered.'")
+            await sender.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-delivered').length===1")
+            await receiver.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-received').length===1")
+            assert await receiver.evaluate("()=>__notificationCalls.every(n=>!n.body.includes('test.bin'))")
+            for p in (sender,receiver): await stop_alert_capture(p)
             async with receiver.expect_download() as event:
                 await receiver.locator('#file-download').click()
             download=await event.value
@@ -120,6 +149,54 @@ async def main():
             await receiver.locator('#file-dismiss').click()
             await sender.locator('#file-dismiss').click()
             print('PASS: declined file, accepted chunked transfer and byte-exact download',flush=True)
+        if LIVE:
+            # Probe only the standard app ICE configuration. Never log addresses or credentials.
+            probe=await a.evaluate("""async()=>{
+                const config=peer.options.config;
+                const pc=new RTCPeerConnection({...config,iceTransportPolicy:'relay'});
+                const types=new Set(),errors=new Set();
+                const done=new Promise(resolve=>{
+                  pc.onicecandidate=({candidate})=>{
+                    if(!candidate)return resolve();
+                    if(candidate.type==='relay')types.add(candidate.relayProtocol||'relay');
+                  };
+                  pc.onicecandidateerror=e=>errors.add(e.errorCode);
+                  setTimeout(resolve,12000);
+                });
+                try{
+                  pc.createDataChannel('test');
+                  await pc.setLocalDescription(await pc.createOffer());
+                  await done;
+                  return {relays:[...types],errors:[...errors],tcp:config.iceServers.some(s=>[].concat(s.urls).some(url=>url.endsWith('?transport=tcp')))};
+                }finally{pc.close()}
+            }""")
+            print('TURN candidate check:',probe,flush=True)
+            assert probe['tcp']
+        # Verify local notification consent, privacy and foreground suppression
+        # without relying on OS notifications or granting actual permission.
+        await a.evaluate("""()=>{
+          window.__notificationCalls=[];
+          window.Notification=class {
+            static permission='default';
+            static async requestPermission(){this.permission='granted';return 'granted'}
+            constructor(title,opts){window.__notificationCalls.push({title,...opts})}
+            close(){}
+          };
+          Object.defineProperty(document,'hidden',{configurable:true,value:true});
+          Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:undefined});
+        }""")
+        await a.locator('#help').click()
+        await a.locator('#notifications-toggle').click()
+        assert await a.locator('#notifications-toggle').get_attribute('aria-pressed')=='true'
+        await a.evaluate("()=>GN.alert('message')")
+        assert await a.evaluate("()=>__notificationCalls.length===1 && __notificationCalls[0].body==='New message received.'")
+        await a.locator('#notifications-toggle').click()
+        assert await a.locator('#notifications-toggle').get_attribute('aria-pressed')=='false'
+        await a.evaluate("()=>GN.alert('request')")
+        assert await a.evaluate("()=>__notificationCalls.length===1")
+        await a.locator('#guide form button').click()
+        await a.evaluate("()=>{delete document.hidden;delete navigator.serviceWorker}")
+        print('PASS: notifications are opt-in, private, and disable correctly',flush=True)
         # Temporary codes still support cross-context messaging.
         code=await b.locator('#me').inner_text()
         await a.locator('#code').fill(code);await a.locator('#go').click()
@@ -129,10 +206,40 @@ async def main():
         assert await a.evaluate("()=>Math.abs(document.querySelector('#stop').getBoundingClientRect().width-document.querySelector('#remote-fields').getBoundingClientRect().width)<2")
         await a.locator('#text').fill('temporary test');await a.locator('#send').click()
         await b.get_by_text('temporary test',exact=True).wait_for();assert await a.locator('#me').inner_text() in await b.locator('.msg.in small').inner_text();print('PASS: temporary chat',flush=True)
+        # Unexpected loss restores the accepted session without another dialog.
+        for p in [a,b]:
+            await p.wait_for_function("!!conn?.resumeKey")
+        await enable_alert_capture(a)
+        await a.evaluate("()=>lost(conn,'Simulated transport interruption.')")
+        assert await a.locator('#status').text_content()=='Reconnecting'
+        for p in [a,b]:
+            await p.wait_for_function("linked() && conn.resuming",timeout=40000)
+            assert not await p.locator('#request').is_visible()
+        await a.wait_for_function("()=>__notificationCalls.filter(n=>n.tag==='ghostlink-reconnected').length===1")
+        await stop_alert_capture(a)
+        await a.get_by_text('temporary test',exact=True).wait_for()
+        await a.locator('#text').fill('after recovery');await a.locator('#send').click()
+        await b.get_by_text('after recovery',exact=True).wait_for()
+        print('PASS: temporary session recovery, no additional consent, retained log',flush=True)
         await transfer(a,b,20_000_000)
+        if not LIVE:
+            # Both sides lose their transport; cancelling locally must prevent
+            # a queued redial and preserve the chat until the user reconnects.
+            await a.evaluate("()=>{lost(conn,'Simulated second interruption.');intentionalStop('Reconnection cancelled.')}")
+            await a.wait_for_function("!conn && !recovery")
+            await b.wait_for_function("!!recovery")
+            await b.locator('#stop').click()
+            await asyncio.sleep(2)
+            assert await a.evaluate("!conn && !recovery") and await b.evaluate("!conn && !recovery")
+            await a.get_by_text('after recovery',exact=True).wait_for()
+            await a.locator('#go').click()
+            await b.locator('#accept').click(timeout=15000)
+            await a.wait_for_function("linked()")
+            print('PASS: cancellation prevents redial; a fresh call requires consent',flush=True)
         await a.locator('#stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         assert await a.locator('#code').is_visible()
+        assert await a.evaluate('()=>!recovery') and await b.evaluate('()=>!recovery')
         # Permanent identities: share link, save, reconnect, verify, message.
         for p in [a,b]:
             await p.locator('#permanent-mode').click()
@@ -234,8 +341,27 @@ async def main():
             await a.locator('.contact-presence[data-state=online]').wait_for(timeout=20000)
             assert not await b.locator('#request').is_visible()
             print('PASS: authenticated quiet presence on dropdown',flush=True)
+        if not LIVE:
+            # Drop the ICE candidates, then ensure both terminals leave Linking
+            # without exposing an unverified Accept prompt or losing the saved contact.
+            for p in (a,b):
+                await p.evaluate("""()=>{
+                    window.savedSignal=peer.signal;
+                    peer.signal=function(to,kind,data){
+                      if(kind!=='ice')return window.savedSignal.call(this,to,kind,data);
+                    };
+                }""")
+            await a.locator('.contact-connect').click()
+            await b.wait_for_function("document.querySelector('#status').textContent==='Linking'")
+            for p in (a,b):
+                assert not await p.locator('#request').is_visible()
+                await p.wait_for_function("document.querySelector('#status').textContent==='Standby'",timeout=28000)
+                assert 'No working WebRTC route' in await p.locator('#log').inner_text()
+                await p.evaluate("()=>{peer.signal=window.savedSignal}")
+            print('PASS: blocked ICE on both terminals times out with a route diagnostic, no premature Accept',flush=True)
         await a.locator('.contact-connect').click()
         await b.locator('#request-save').click(timeout=16000)
+        await a.wait_for_function("document.querySelector('#notice').textContent.includes('Waiting for the other person')")
         await b.locator('#contact-name').fill('Alice')
         await b.locator('#save-contact').click()
         assert await b.locator('#request').is_visible()
@@ -255,6 +381,14 @@ async def main():
         await transfer(b,a)
         await a.set_viewport_size({'width':1280,'height':720})
         await a.wait_for_function("document.querySelector('#transfer').parentElement.id==='tele'")
+        for p in [a,b]:await p.wait_for_function("!!conn?.resumeKey")
+        await b.evaluate("()=>lost(conn,'Simulated receiver network loss.')")
+        for p in [a,b]:
+            await p.wait_for_function("linked() && conn.resuming && conn.verified",timeout=40000)
+            assert not await p.locator('#request').is_visible()
+        await b.locator('#text').fill('verified recovery');await b.locator('#send').click()
+        await a.get_by_text('verified recovery',exact=True).wait_for()
+        print('PASS: permanent session recovery repeats identity proof',flush=True)
         await a.locator('#permanent-stop').click()
         await b.wait_for_function("document.querySelector('#status').textContent==='Standby'")
         # Offline recipient: connect should fail cleanly, retaining the contact.
@@ -320,4 +454,5 @@ async def main():
         print('PASS: temporary chat, QR rendering/deep link, local contacts, key persistence, authenticated WebRTC messaging, mobile layout')
         await browser.close()
     await runner.cleanup()
-asyncio.run(main())
+if __name__=='__main__':
+    asyncio.run(main())
