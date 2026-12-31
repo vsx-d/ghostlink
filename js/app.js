@@ -45,7 +45,9 @@ function ui(){
   $("code").hidden=$("remote-label").hidden=mode==="temporary"&&linked();
   $("remote-fields").dataset.linked=String(mode==="temporary"&&linked());
   $("permanent-stop").hidden=mode!=="permanent"||!busy;$("permanent-stop").textContent=busy&&!linked()?"Cancel":"Disconnect";
-  $("status").textContent=linked()?"Linked":recovery?"Reconnecting":conn?"Linking":"Standby";
+  const state=linked()?"Linked":recovery?"Reconnecting":conn?"Linking":"Standby";
+  const status=$("status"),phase=state.toLowerCase();
+  if(status.dataset.state!==phase){status.textContent=state;status.dataset.state=phase}
   $("status").dataset.recovering=String(!!recovery&&!linked());
   document.body.classList.toggle("live",linked());
   $("ice").textContent=linked()?"Active":recovery?"Reconnecting":conn?"Linking":"Idle";

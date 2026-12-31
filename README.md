@@ -1,6 +1,6 @@
 # GHOSTLINK
 
-A two-person browser chat and peer-to-peer file sharing app with a retro terminal interface, animated CRT grain, and live connection diagnostics. GHOSTLINK prefers Trystero 0.27.0 with Nostr relay discovery and uses PeerJS as a compatibility fallback. Both transports establish WebRTC data channels.
+A two-person browser chat and peer-to-peer file sharing app with a retro terminal interface, animated CRT grain, subtle phosphor interface motion, and live connection diagnostics. GHOSTLINK prefers Trystero 0.27.0 with Nostr relay discovery and uses PeerJS as a compatibility fallback. Both transports establish WebRTC data channels.
 
 ## Preview
 
@@ -88,6 +88,10 @@ The v3 file protocol opens a second ordered data channel on the existing authent
 ## Built with
 
 HTML, CSS, JavaScript, Trystero (Nostr), PeerJS, WebRTC, and the Canvas API.
+
+### CRT motion
+
+The terminal uses short phosphor-style panel, message, and dialog reveals, responsive control transitions, and activity-driven connection and file-progress indicators. There are no added rapid flashes, artificial telemetry, or delayed controls. System reduced-motion preferences disable the animated effects and transitions.
 
 ### Session-only recovery and notifications
 
