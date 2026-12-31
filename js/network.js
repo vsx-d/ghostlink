@@ -104,7 +104,7 @@ class HybridPeer extends Events {
         offers.delete(peerId);
         const l=new Link(this,offer.from,offer.label,"trystero");l.peerConnection=pc;l._sid=msg.sid;links.set(peerId,l);
         const drain=l.ordered(d=>h.send(peerId,{t:"data",sid:msg.sid,d}));
-        l.cleanup=notify=>{links.delete(peerId);if(notify){discard(drain().then(()=>h.send(peerId,{t:"close",sid:msg.sid})).finally(()=>safe(()=>pc.close())));setTimeout(()=>safe(()=>pc.close()),750)}};
+        l.cleanup=notify=>{links.delete(peerId);if(notify){discard(drain().then(()=>h.send(peerId,{t:"close",sid:msg.sid})));setTimeout(()=>{if(!links.has(peerId)&&h.room.getPeers()[peerId]?.connection===pc)safe(()=>pc.close())},2000)}};
         this.emit("connection",l);
         if(!l.closed)h.send(peerId,{t:"ready",sid:msg.sid}).then(()=>l.start(pc)).catch(()=>l.finish(false,"error"));
         return;

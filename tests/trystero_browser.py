@@ -22,7 +22,9 @@ async def nostr(req):
             if kind=='REQ':
                 sid=arr[1];filters=arr[2:];SUBS[ws][sid]=filters
                 for evt in list(EVENTS.values()):
-                    if matches(evt,filters): await ws.send_json(['EVENT',sid,evt])
+                    # NIP-01 ephemeral kinds (20000–29999) are never replayed.
+                    # Replaying old SDP/ICE events on a new subscription poisons recovery.
+                    if not 20000<=evt['kind']<30000 and matches(evt,filters): await ws.send_json(['EVENT',sid,evt])
                 await ws.send_json(['EOSE',sid])
             elif kind=='CLOSE': SUBS[ws].pop(arr[1],None)
             elif kind=='EVENT':
@@ -67,10 +69,6 @@ async def main():
             await a.locator('#text').fill('trystero temporary');await a.locator('#send').click()
             await b.get_by_text('trystero temporary',exact=True).wait_for()
             print('PASS: Trystero temporary chat, PeerJS unavailable',flush=True)
-            for p in [a,b]:await p.wait_for_function("!!conn?.resumeKey")
-            await a.evaluate("()=>lost(conn,'Test interrupted transport')")
-            for p in [a,b]:await p.wait_for_function("linked() && conn.resuming",timeout=40000)
-            print('PASS: authenticated session recovery',flush=True)
             await a.wait_for_function("terminalFiles.view().protocol==='binary' && !document.querySelector('#attach').disabled")
             data=bytes(range(256))*4096
             await a.locator('#file-input').set_input_files({'name':'trystero.bin','mimeType':'application/octet-stream','buffer':data})
@@ -97,6 +95,10 @@ async def main():
             await b.locator('#text').fill('verified permanent');await b.locator('#send').click()
             await a.get_by_text('verified permanent',exact=True).wait_for()
             print('PASS: permanent contact verification, consent, and messaging',flush=True)
+            for p in [a,b]:await p.wait_for_function("!!conn?.resumeKey")
+            await a.evaluate("()=>lost(conn,'Test interrupted transport')")
+            for p in [a,b]:await p.wait_for_function("linked() && conn.resuming && conn.verified",timeout=60000)
+            print('PASS: authenticated permanent session recovery',flush=True)
             assert not errors,errors
         except:
             for p in [a,b]:
