@@ -57,7 +57,7 @@ window.Peer=class extends E {
 }
 """
 async def test_page(req):
-    html=(ROOT/'index.html').read_text()
+    html=(ROOT/'index.html').read_text().replace('<script src="./vendor/trystero.js"></script>','<script>window.GL_DISABLE_TRYSTERO=true</script>')
     if not LIVE:
         html=html.replace('<script src="./vendor/peer.js"></script>','<script>'+ADAPTER+'</script>')
     # Serve the real HTTP response rather than using route.fulfill: modern

@@ -1,7 +1,7 @@
 name: GHOSTLINK regression tests
 on:
   push:
-    branches: [feature/crypto-contacts, dev]
+    branches: [feature/crypto-contacts, dev, feature/trystero-primary]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -31,6 +31,9 @@ jobs:
       - name: Browser WebRTC integration
         if: always() && !cancelled()
         run: python -u tests/browser_test.py
+      - name: Trystero Nostr discovery and WebRTC integration
+        if: always() && !cancelled()
+        run: python -u tests/trystero_browser.py
       - name: Public PeerJS signaling smoke test
         if: always() && !cancelled()
         env:

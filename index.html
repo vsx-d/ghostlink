@@ -78,7 +78,7 @@
 <dialog id="guide"><h2><svg viewBox="0 0 24 24" aria-hidden="true" class="icon" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 8L5 11V14L8 17M16 8L19 11V14L16 17M5 5L1 9V16L5 20M19 5L23 9V16L19 20M11 11H13V14H11Z"/></svg>How to connect</h2>
 <p>Open GHOSTLINK on both devices. Share your local code privately with one person.</p>
 <p>On the second device, enter that code under Remote code and press Connect. Accept the incoming request on the first device.</p>
-<p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Unknown means the check could not be verified.</p>
+<p>Check the code with the other person. It doesn’t verify their identity. Refreshing clears the chat and generates a new temporary code. Permanent QR identities and contacts are stored locally. Both people must be online in permanent mode to use saved contacts. Anyone with your public identity can check whether your permanent route is online. Trystero (Nostr relays) handles discovery first; PeerJS is available as a fallback. Unknown means the check could not be verified.</p>
 <p>Use the paperclip to share files up to 200 MB each on a direct connection. Relay or unverified routes have a combined 20 MB file budget per chat session. The receiver must accept the transfer and explicitly download the completed file. Both devices must stay connected.</p>
 <p>Tabs in the same browser use a local channel. Different devices use WebRTC. For an internet connection, retry the server or switch networks.</p>
 <p>Interrupted accepted sessions can reconnect for up to two minutes while both terminals remain open. Explicit disconnect or Cancel stops recovery on this device; interrupted files must be sent again.</p>
@@ -338,6 +338,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 -->
 <script src="./vendor/peer.js"></script>
 <script src="./vendor/qr.js"></script>
+<script src="./vendor/trystero.js"></script>
+<script src="./js/network.js"></script>
 <script src="./js/identity.js"></script>
 <script src="./js/presence.js"></script>
 <script src="./js/transport.js"></script>

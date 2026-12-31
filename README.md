@@ -1,6 +1,6 @@
 # GHOSTLINK
 
-A two-person browser chat and peer-to-peer file sharing app with a retro terminal interface, animated CRT grain, and live connection diagnostics. GHOSTLINK uses PeerJS and WebRTC for connections between devices.
+A two-person browser chat and peer-to-peer file sharing app with a retro terminal interface, animated CRT grain, and live connection diagnostics. GHOSTLINK prefers Trystero 0.27.0 with Nostr relay discovery and uses PeerJS as a compatibility fallback. Both transports establish WebRTC data channels.
 
 ## Preview
 
@@ -11,6 +11,7 @@ A two-person browser chat and peer-to-peer file sharing app with a retro termina
 - Two-person text chat with connection codes and an incoming request prompt
 - CRT-inspired grain, flicker, scanlines, and phosphor glow
 - Server status, connection route, and round-trip latency
+- Trystero-first discovery for temporary codes, permanent contacts, signed presence and session recovery
 - Responsive layouts for desktop, tablets, and phones
 - Raw binary file transfers up to 200 MB per file, after explicit acceptance
 - Dedicated WebRTC file channel with batched acknowledgements; legacy protocol negotiated with old clients
@@ -48,7 +49,7 @@ Clone or download the complete project and serve its root from a local web serve
 python -m http.server 8000
 ```
 
-Open `http://localhost:8000` in your browser. An internet connection is needed for the public signaling service when connecting across devices.
+Open `http://localhost:8000` in your browser. An internet connection is needed for public signaling when connecting across devices. The static distribution includes a pinned Trystero bundle; no Node.js or build step is needed to serve it.
 
 ## Deploy on GitHub Pages
 
@@ -61,26 +62,32 @@ Open `http://localhost:8000` in your browser. An internet connection is needed f
 
 WebRTC data channels encrypt traffic in transit. Connection codes are short and do not verify a person's identity. Accept requests only from people you expect and avoid sharing sensitive information. Peers may be able to discover each other's network-facing IP addresses. Same-browser sessions use a local browser channel.
 
-The app depends on a public PeerJS signaling service for connections across devices. Some networks may prevent a connection, and cross-network reliability depends on NAT/firewall conditions. GHOSTLINK is a prototype and has not undergone a comprehensive security audit.
+### Signaling and route selection (v3.2 development)
+
+- First attempt: Trystero joins a destination-specific rendezvous room using public Nostr relays. The room is an internal discovery detail, not a group chat. Relay discovery and the temporary code do not authenticate a person; permanent contacts still require GHOSTLINK's signed DTLS-bound identity proofs before consent.
+- If discovery has not selected a remote host after 8 seconds (4 seconds for presence, 5 for recovery), the caller attempts PeerJS if it is available. No fallback is launched after a Trystero host is selected, avoiding duplicate consent requests. Existing PeerJS clients can still reach the registered fallback route. Same-browser temporary chat retains its local channel.
+- The configured ICE servers, direct-vs-relayed route detection and 20 MB cumulative relay budget apply to both transports. Nostr relays exchange signaling, not chat messages or files; TURN may still be necessary when direct WebRTC is blocked.
+- Public relays and peers can observe network metadata, including public-facing IP addresses. Destination rooms are not secret or an access-control mechanism. Presence probes may remain Unknown if a route cannot be verified. A relay connection alone does not guarantee that the peer is reachable.
+- No offline delivery or independent security audit. Public relay availability and NAT/firewall conditions can still prevent connectivity.
 
 ## Development and releases
 
 See [VERSIONING.md](VERSIONING.md) and [CHANGELOG.md](CHANGELOG.md). This branch is an unreleased candidate; the existing `main` remains the stable Pages deployment.
 
-Run `node --test tests/*.test.cjs` for protocol, cryptographic and QR tests. The binary test reports a simulated in-memory throughput benchmark; browser integration tests also report WebRTC throughput. Browser integration tests require Playwright, aiohttp and Chromium.
+Run `npm test` for protocol, cryptographic, transport and QR tests. Rebuild the vendored Trystero library with `npm ci && npm run build:vendor`. Run `python -u tests/trystero_browser.py` for real Trystero/WebRTC integration with a test-local Nostr relay. The binary test reports a simulated in-memory throughput benchmark; browser integration tests also report WebRTC throughput. Browser integration tests require Playwright, aiohttp and Chromium.
 
 ## Source layout
 
 - `css/`: base, CRT, layout and responsive rules.
 - `js/`: application shell, connection, identity, contact and presence, messaging, telemetry, binary transfer, compatibility protocol, and native transport.
-- `assets/`: fonts and application artwork; `vendor/`: bundled PeerJS and QR encoder.
+- `assets/`: fonts and application artwork; `vendor/`: bundled Trystero, PeerJS and QR encoder; license notices accompany the libraries.
 - `sw.js`: offline shell only; never stores messages or transferred files.
 
 The v3 file protocol opens a second ordered data channel on the existing authenticated WebRTC connection. It uses raw ArrayBuffer chunks with a small frame header, cumulative ACKs and bounded native buffering. File receipts remain in memory until downloaded or dismissed. Both peers must be online; a 200 MB receive can require significant memory on low-end mobile devices. There is no guaranteed transfer speed or resume support.
 
 ## Built with
 
-HTML, CSS, JavaScript, PeerJS, WebRTC, and the Canvas API.
+HTML, CSS, JavaScript, Trystero (Nostr), PeerJS, WebRTC, and the Canvas API.
 
 ### Automatic reconnection and notifications (v3.1)
 

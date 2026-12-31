@@ -39,7 +39,7 @@ function drop(c,why,keepRecovery=false,closeDelay=0) {
   if($("request").open)$("request").close();
   const close=()=>{try{c.close()}catch{}};if(closeDelay)setTimeout(close,closeDelay);else close();
   if(was)add(why);else notice(why);
-  $("route").textContent="--";$("up").textContent="00:00:00";resetRtt();ui();
+  $("route").textContent="--";$("route").removeAttribute("title");$("up").textContent="00:00:00";resetRtt();ui();
 }
 function ready(c){
   if(conn!==c || c.accepted || (c.auth&&!c.verified))return;
@@ -47,7 +47,7 @@ function ready(c){
   if(!c.resuming){tx=rx=0;$("tx").textContent=$("rx").textContent="0";$("log").replaceChildren()}
   clearRecovery();notice("");
   add((c.resuming?"Reconnected to ":"Connected to ")+c.name+".");terminalFiles.connect(c);offerRecovery(c);ui();
-  $("route").textContent=c.local?"Local":"Checking";
+  $("route").textContent=c.local?"Local":"Checking";$("route").title=c.local?"Same-browser link":c.transport==="trystero"?"Signaling: Trystero / Nostr":"Signaling: PeerJS";
   refreshFileRoute(c);
   if(c.resuming)GN.alert("reconnected");
   if(!matchMedia("(pointer: coarse)").matches)$("text").focus();
@@ -130,7 +130,7 @@ $("request").oncancel=e=>{e.preventDefault();decline()};
 $("stop").onclick=()=>intentionalStop(linked()?"You disconnected.":recovery?"Reconnection cancelled.":"Connection cancelled.");
 $("permanent-stop").onclick=$("stop").onclick;
 function attachRemote(raw,c){
-  c.close=()=>{raw.close();if(raw.peerConnection?.connectionState!=="closed")raw.peerConnection?.close()};c.send=d=>raw.send(d);
+  c.close=()=>{raw.close();if(raw.transport!=="trystero"&&raw.peerConnection?.connectionState!=="closed")raw.peerConnection?.close()};c.send=d=>raw.send(d);
   c.pc=raw.peerConnection;
   if(c.pc){
     c.pc.addEventListener?.("icecandidate",event=>{
@@ -146,13 +146,13 @@ function attachRemote(raw,c){
       if(state==="failed")openingFailed(c);
     });
   }
-  raw.on("open",()=>{c.pc=raw.peerConnection;opened(c)});
+  raw.on("open",()=>{c.pc=raw.peerConnection;c.transport=raw.transport||"peerjs";if(c.transport==="trystero")c.modern=true;opened(c)});
   raw.on("data",d=>queueData(c,d));
   raw.on("close",()=>c.auth&&!c.open?openingFailed(c):lost(c,"Link closed."));
   raw.on("error",()=>c.auth&&!c.open?openingFailed(c):lost(c,"Link failed. Check your network."));
   raw.on("iceStateChanged",s=>{if(s==="failed")c.auth&&!c.open?openingFailed(c):lost(c,"Network blocked the link. Try another network.")});
   // A fast peer can already be open by the time application listeners attach.
-  if(raw.open&&!c.open)opened(c);
+  if(raw.open&&!c.open){c.transport=raw.transport||"peerjs";if(c.transport==="trystero")c.modern=true;opened(c)}
 }
 function queueData(c,d){
   c.authQueue=(c.authQueue||Promise.resolve()).then(()=>c.auth?handleAuth(c,d):deliver(c,d))
@@ -171,8 +171,8 @@ function boot(){
   clearTimeout(serverTimer);clearTimeout(signalRetryTimer);signalRetryTimer=null;
   const old=peer;peer=null;old?.destroy();
   $("srv").textContent="Starting";ui();
-  if(!window.Peer||!routeId()){$("srv").textContent="Offline";return ui()}
-  const p=peer=new Peer(routeId(),peerOptions());
+  if((!window.Peer&&!window.GLTrystero)||!routeId()){$("srv").textContent="Offline";return ui()}
+  const p=peer=GLNetwork.create(routeId(),peerOptions());
   const offline=(retry=true)=>{if(peer!==p||shuttingDown)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui();if(retry)signalBackoff(p)};
   serverTimer=setTimeout(()=>{if(!p.open)offline()},8500);
   p.on("open",()=>{if(peer!==p)return;clearTimeout(serverTimer);signalRestored();$("srv").textContent="Online";if(!conn)add(mode==="permanent"?"Ready. Share your permanent QR or select a contact.":"Ready. Share your code.");ui()});

@@ -5,7 +5,7 @@ window.GLPresence = (() => {
   const states=new Map(), active=new Map(), inbound=new Set();
   let context={}, contacts=[], expanded=false, p=null, currentId="", interval=null, queue=[], generation=0, changed=()=>{};
   const publish=(id,state)=>{states.set(id,state);changed(id,state)};
-  const disposeRaw=raw=>{try{raw.close()}catch{};try{raw.peerConnection?.close()}catch{}};
+  const disposeRaw=raw=>{try{raw.close()}catch{};try{if(raw.transport!=="trystero")raw.peerConnection?.close()}catch{}};
   function stopChecks(reset=false){
     generation++;queue=[];
     for(const x of [...active.values()])x.finish("unknown");
@@ -40,10 +40,10 @@ window.GLPresence = (() => {
     const desired=!context.online?"":context.identity?route(context.identity.id):expanded&&contacts.length?"glp-check-"+context.session:"";
     if(desired===currentId&&p&&!p.destroyed&&!p.disconnected)return;
     destroy();
-    if(!desired||!window.Peer)return;
+    if(!desired||(!window.Peer&&!window.GLTrystero))return;
     const own=context.identity;
     try{
-      const owner=p=new Peer(desired,peerOptions());currentId=desired;
+      const owner=p=GLNetwork.create(desired,peerOptions());currentId=desired;
       owner.on("open",()=>{if(p===owner&&expanded)refresh()});
       owner.on("connection",raw=>{if(p!==owner)disposeRaw(raw);else responder(raw,owner,own)});
       owner.on("disconnected",()=>{if(p===owner)stopChecks(true)});
