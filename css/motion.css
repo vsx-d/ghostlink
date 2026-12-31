@@ -25,7 +25,7 @@
   #connection-toggle::after{transition:transform var(--gl-motion-normal) var(--gl-motion-ease)}
   #network-details>summary,#contact-details>summary{transition:color var(--gl-motion-fast),text-shadow var(--gl-motion-fast)}
   #network-details>summary:hover,#contact-details>summary:hover,
-  #network-details>summary:focus-visible,#contact-details>summary:focus-visible{color:var(--bright);text-shadow:var(--glow)}
+  #network-details>summary:focus-visible,#contact-details>summary:focus-visible{text-shadow:var(--glow),0 0 5px #ffc77f55}
   #network-details>summary:focus-visible,#contact-details>summary:focus-visible{outline:1px dotted var(--edge);outline-offset:3px}
 
   /* A very short, staggered phosphor warm-up, on first entry and return

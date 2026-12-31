@@ -1,10 +1,12 @@
 # Changelog
 
-## 3.2.0 (development)
+## 3.2.0
 - Prefer pinned Trystero 0.27.0 (Nostr) for cross-device chat and signed contact presence.
 - Keep PeerJS compatibility fallback and same-browser temporary channels.
 - Preserve ECDSA identity verification, consent, recovery, native binary transfers, TURN configuration and relay file budgets.
 - Bundle Trystero locally; update offline shell and add transport regression tests.
+- Reuse short-lived discovery rooms; only explicitly selected contacts open new chats. Existing sessions reconnect only after authenticated online presence of the original peer.
+- Subtle CRT phosphor transitions for controls, messages, panels, and activity indicators, with reduced-motion support.
 
 ## 3.1.0 (development)
 - Mobile-only collapsible Connection heading; active messages and transfers continue when minimized.
