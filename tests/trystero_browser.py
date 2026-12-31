@@ -89,7 +89,9 @@ async def main():
             await a.wait_for_function("contacts.length===1")
             await a.evaluate("()=>{document.querySelector('#contact-details').open=true;GLPresence.setExpanded(true);GLPresence.refresh()}")
             await a.wait_for_function("GLPresence.state(contacts[0].id)==='online'",timeout=40000)
-            print('PASS: signed Trystero presence',flush=True)
+            assert await a.evaluate("!conn && !recovery") and await b.evaluate("!conn && !recovery")
+            assert not await b.locator('#request').is_visible()
+            print('PASS: signed Trystero presence without auto-chat',flush=True)
             await a.locator('.contact-connect').click();await accept()
             for p in [a,b]:assert await p.evaluate("conn.verified===true")
             await b.locator('#text').fill('verified permanent');await b.locator('#send').click()
@@ -99,6 +101,24 @@ async def main():
             await a.evaluate("()=>lost(conn,'Test interrupted transport')")
             for p in [a,b]:await p.wait_for_function("linked() && conn.resuming && conn.verified",timeout=60000)
             print('PASS: authenticated permanent session recovery',flush=True)
+            # Receiver stays registered but is offline from the application's
+            # perspective. No recovery chat is allowed until it proves presence.
+            await a.evaluate('''()=>{window.__recoveryDials=[];const orig=peer.connect.bind(peer);peer.connect=(id,opts)=>{__recoveryDials.push(opts?.label);return orig(id,opts)}}''')
+            await b.evaluate("()=>Object.defineProperty(navigator,'onLine',{configurable:true,value:false})")
+            await b.evaluate("()=>lost(conn,'Test receiver offline')")
+            await a.wait_for_function("!!recovery && !conn")
+            await a.wait_for_function("__recoveryDials.includes(RESUME_PRESENCE_LABEL)",timeout=20000)
+            await asyncio.sleep(2)
+            assert await a.evaluate("!conn && !__recoveryDials.includes(RESUME_LABEL)")
+            assert not await b.locator('#request').is_visible()
+            await b.evaluate("()=>{delete navigator.onLine;window.dispatchEvent(new Event('online'))}")
+            for p in [a,b]:await p.wait_for_function("linked() && conn.resuming && conn.verified",timeout=60000)
+            print('PASS: offline peer cannot be redialed as a chat until mutually authenticated',flush=True)
+            await a.locator('#permanent-stop').click()
+            await b.wait_for_function("!conn && !recovery")
+            await asyncio.sleep(2)
+            assert await a.evaluate("!conn && !recovery") and await b.evaluate("!conn && !recovery")
+            print('PASS: intentional disconnect does not reconnect an online saved contact',flush=True)
             assert not errors,errors
         except:
             for p in [a,b]:

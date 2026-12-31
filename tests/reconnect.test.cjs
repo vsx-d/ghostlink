@@ -19,12 +19,13 @@ test('recovery proofs bind secret, nonce, role and new transport',async()=>{
 });
 test('recovery candidate requires previous receiver consent and exact route',()=>{
  const c=load();vm.runInContext(source,c);
- c.r={incoming:true,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',pub:'previous public key',key:'ab'.repeat(32),local:false};
+ c.r={incoming:true,presence:true,verifiedUntil:Date.now()+10000,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',pub:'previous public key',key:'ab'.repeat(32),local:false};
  c.candidate={auth:true,remoteId:'gl2-abc',incoming:true,local:false};
  vm.runInContext('recovery=r',c);
  assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),true);
  assert.equal(c.candidate.expectedPub,c.r.pub);
  assert.equal(c.candidate.resumeKey,c.r.key);
+ c.r.verifiedUntil=Date.now()+10000;
  c.candidate={...c.candidate,remoteId:'wrong'};
  assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),false);
  c.candidate.remoteId=c.r.remoteId;c.r.until=Date.now()-1;
@@ -41,7 +42,7 @@ test('local channel recovery binds session identifiers',async()=>{
 test('automatic receiver recovery preserves the same file budget object',()=>{
  const c=load();vm.runInContext(source,c);
  c.budget={remaining:9_000_000};
- c.r={incoming:true,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',pub:'public',key:'ab'.repeat(32),local:false,fileBudget:c.budget};
+ c.r={incoming:true,presence:true,verifiedUntil:Date.now()+10000,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',pub:'public',key:'ab'.repeat(32),local:false,fileBudget:c.budget};
  c.candidate={auth:true,remoteId:'gl2-abc',incoming:true,local:false};
  vm.runInContext('recovery=r',c);
  assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),true);
@@ -54,4 +55,29 @@ test('cancel clears pending automatic retries and retains no consent',()=>{
  assert.equal(vm.runInContext('recovery',c),null);
  assert.equal(vm.runInContext('recoveryTimer',c),null);
  assert.deepEqual(c.events,['Cancelled']);
+});
+test('a network resume cannot be accepted before a fresh online proof',()=>{
+ const c=load();vm.runInContext(source,c);
+ c.r={incoming:true,presence:true,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',pub:'public',key:'ab'.repeat(32),local:false};
+ c.candidate={auth:true,remoteId:'gl2-abc',incoming:true,local:false};
+ vm.runInContext('recovery=r',c);
+ assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),false);
+ c.r.verifiedUntil=Date.now()+10000;c.navigator={onLine:false};
+ assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),false);
+ c.navigator.onLine=true;
+ assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),true);
+ assert.equal(vm.runInContext('recoveryCandidate(candidate)',c),false,'cannot reuse authorization');
+});
+test('an offline or unproved original peer never triggers a resume chat dial',async()=>{
+ const c=load();vm.runInContext(source,c);
+ c.navigator={onLine:true};c.dials=[];c.PREFIX='vchat-';
+ c.peer={open:true,disconnected:false,connect(id,o){c.dials.push(o.label);const raw={on(k,fn){if(k==='error')queueMicrotask(fn)},close(){}};return raw}};
+ c.r={incoming:false,presence:true,until:Date.now()+120000,auth:true,remoteId:'gl2-abc',key:'ab'.repeat(32),local:false,attempt:0};
+ vm.runInContext('recovery=r',c);
+ await vm.runInContext('attemptRecovery(r)',c);
+ assert.deepEqual(c.dials,['ghostlink-resume-presence-v1']);
+ c.navigator.onLine=false;
+ await vm.runInContext('attemptRecovery(r)',c);
+ assert.equal(c.dials.length,1);
+ vm.runInContext('clearRecovery()',c);
 });

@@ -167,7 +167,15 @@ async function consumeContactLink(){
 }
 async function startIdentityUI(){
   GLPresence.onChange((id,state)=>{for(const el of document.querySelectorAll("[data-presence-id]"))if(el.dataset.presenceId===id)paintPresence(el,state)});
-  $("contact-details").addEventListener("toggle",()=>GLPresence.setExpanded($("contact-details").open));
+  const contactDetails=$("contact-details");
+  let contactCheckRequested=false;
+  contactDetails.querySelector("summary").addEventListener("click",()=>{
+    contactCheckRequested=!contactDetails.open;
+  });
+  contactDetails.addEventListener("toggle",()=>{
+    if(!contactDetails.open)contactCheckRequested=false;
+    GLPresence.setExpanded(contactDetails.open&&contactCheckRequested);
+  });
   $("import-save").onclick=async()=>{if(!pendingImport)return;const item=pendingImport;$("import-save").disabled=true;try{await saveAndName(item.pub)}catch(e){$("import-status").textContent=e.message||"Could not save contact."}finally{$("import-save").disabled=false}};
   $("import-copy").onclick=e=>{if(pendingImport)copyPublicCode(pendingImport.pub,"Public code copied.",e.currentTarget)};
   $("import-cancel").onclick=()=>$("import-dialog").close();
@@ -206,10 +214,13 @@ async function startIdentityUI(){
   const mobile=matchMedia("(max-width:780px), (orientation:portrait), (max-width:960px) and (max-height:450px) and (pointer:coarse)");
   function reposition(){
     if(mobile.matches)$("main").insertBefore($("transfer"),$("notice"));else $("tele").append($("transfer"));
-    $("contact-details").open=!mobile.matches;
+    // Preserve the existing desktop layout, but do not sweep the contact
+    // list on startup or after a viewport change.
+    contactCheckRequested=false;GLPresence.setExpanded(false);
+    contactDetails.open=!mobile.matches;
     $("network-details").open=!mobile.matches;
   }
-  mobile.addEventListener("change",reposition);reposition();GLPresence.setExpanded($("contact-details").open);
+  mobile.addEventListener("change",reposition);reposition();
   window.addEventListener("hashchange",consumeContactLink);
   window.addEventListener("storage",e=>{if(e.key===CONTACT_KEY){contacts=loadContacts();renderContacts()}});
   let saved;try{saved=localStorage.getItem(MODE_KEY)}catch{}

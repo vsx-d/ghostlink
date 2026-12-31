@@ -1,10 +1,13 @@
-// Separate signaling identity and data channels for presence. Never use a chat
-// route for a status probe: older clients must not display incoming requests.
+// Presence shares the modern Nostr inbox but is handled as a silent control
+// channel before chat consent. The legacy PeerJS responder still registers
+// its separate glp-* route so older clients never see a status request.
 window.GLPresence = (() => {
   const LABEL="ghostlink-presence-v1", route=id=>"glp-"+id.slice(4);
   const states=new Map(), active=new Map(), inbound=new Set();
   let context={}, contacts=[], expanded=false, p=null, currentId="", interval=null, queue=[], generation=0, changed=()=>{};
   const publish=(id,state)=>{states.set(id,state);changed(id,state)};
+  const modernOwner=()=>typeof peer!=="undefined"&&peer?.setRecoveryPair?peer:null;
+  const dialOwner=()=>modernOwner()||p;
   const disposeRaw=raw=>{try{raw.close()}catch{};try{if(raw.transport!=="trystero")raw.peerConnection?.close()}catch{}};
   function stopChecks(reset=false){
     generation++;queue=[];
@@ -29,7 +32,7 @@ window.GLPresence = (() => {
       answered=true;
       try{
         const sig=await GLIdentity.presenceProof(own,d.nonce,raw.peerConnection);
-        if(!done&&p===owner&&context.identity?.id===own.id&&context.online){
+        if(!done&&(p===owner||modernOwner()===owner)&&context.identity?.id===own.id&&context.online&&navigator.onLine!==false){
           raw.send({gl:"presence-proof",pub:own.pub,sig});
           // Receiver closes once verified; timeout closes unresponsive peers.
         }else close();
@@ -37,13 +40,14 @@ window.GLPresence = (() => {
     });
   }
   function sync(){
-    const desired=!context.online?"":context.identity?route(context.identity.id):expanded&&contacts.length?"glp-check-"+context.session:"";
-    if(desired===currentId&&p&&!p.destroyed&&!p.disconnected)return;
+    const modern=modernOwner();
+    const desired=!context.online||!window.Peer?"":context.identity?route(context.identity.id):!modern&&expanded&&contacts.length?"glp-check-"+context.session:"";
+    if(desired===currentId&&(!desired||p&&!p.destroyed&&!p.disconnected))return;
     destroy();
-    if(!desired||(!window.Peer&&!window.GLTrystero))return;
+    if(!desired)return;
     const own=context.identity;
     try{
-      const owner=p=GLNetwork.create(desired,peerOptions());currentId=desired;
+      const owner=p=new window.Peer(desired,peerOptions());currentId=desired;
       owner.on("open",()=>{if(p===owner&&expanded)refresh()});
       owner.on("connection",raw=>{if(p!==owner)disposeRaw(raw);else responder(raw,owner,own)});
       owner.on("disconnected",()=>{if(p===owner)stopChecks(true)});
@@ -59,11 +63,11 @@ window.GLPresence = (() => {
     }catch{destroy()}
   }
   function probe(item,run){
-    if(!expanded||!p?.open||run!==generation)return;
+    if(!expanded||document.hidden||!dialOwner()?.open||run!==generation)return;
     if(context.connectedId===item.id){publish(item.id,"online");return}
     if(item.id===context.identity?.id){publish(item.id,"online");return}
     if(active.has(item.id))return;
-    const owner=p, nonce=GLIdentity.presenceNonce();
+    const owner=dialOwner(), nonce=GLIdentity.presenceNonce();
     let raw,done=false,verifying=false;
     const timeout=setTimeout(()=>finish("unknown"),8500);
     function finish(state){
@@ -87,12 +91,13 @@ window.GLPresence = (() => {
     }catch{finish("unknown")}
   }
   function pump(run){
-    if(run!==generation||!expanded||!p?.open)return;
+    if(run!==generation||!expanded||document.hidden||!dialOwner()?.open)return;
     while(active.size<3&&queue.length)probe(queue.shift(),run);
   }
   function refresh(){
-    if(!expanded)return;
-    if(!p?.open||p.disconnected){
+    if(!expanded||document.hidden)return;
+    const owner=dialOwner();
+    if(!owner?.open||owner.disconnected){
       for(const c of contacts)publish(c.id,"unknown");return;
     }
     if(active.size||queue.length)return;
@@ -108,15 +113,18 @@ window.GLPresence = (() => {
   function setContext(next){
     const changedIdentity=context.identity?.id!==next.identity?.id||context.online!==next.online||context.session!==next.session;
     context=next;
-    if(changedIdentity)sync();
+    if(changedIdentity){stopChecks(true);sync();if(expanded)refresh()}
     if(expanded&&context.connectedId)publish(context.connectedId,"online");
   }
   function setExpanded(value){
     if(expanded===value)return;
     expanded=value;clearInterval(interval);interval=null;
-    if(expanded){sync();refresh();interval=setInterval(refresh,30000)}
+    if(expanded){sync();refresh();interval=setInterval(()=>{if(!document.hidden)refresh()},30000)}
     else{stopChecks(true);if(!context.identity)destroy()}
   }
-  return {setContext,setContacts,setExpanded,refresh,state:id=>states.get(id)||"unknown",onChange:fn=>changed=fn,
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopChecks(true);else if(expanded)refresh()});
+  return {setContext,setContacts,setExpanded,refresh,
+    respondPrimary(raw){const owner=modernOwner();if(!owner||raw.transport!=="trystero")disposeRaw(raw);else responder(raw,owner,context.identity)},
+    state:id=>states.get(id)||"unknown",onChange:fn=>changed=fn,
     close(){expanded=false;clearInterval(interval);interval=null;destroy()}};
 })();

@@ -159,6 +159,8 @@ function queueData(c,d){
     .catch(()=>c.resuming?lost(c,"Recovery verification failed."):drop(c,"Identity or session verification failed. No messages accepted."));
 }
 function incoming(raw){
+  if(raw.label==="ghostlink-presence-v1")return GLPresence.respondPrimary(raw);
+  if(raw.label===RESUME_PRESENCE_LABEL)return respondRecoveryPresence(raw);
   const name=raw.peer.replace(/^vchat-/,"");
   const c={name,incoming:true,auth:mode==="permanent",remoteId:raw.peer,local:false};
   const retry=raw.label===RESUME_LABEL;
@@ -169,13 +171,14 @@ function incoming(raw){
 }
 function boot(){
   clearTimeout(serverTimer);clearTimeout(signalRetryTimer);signalRetryTimer=null;
-  const old=peer;peer=null;old?.destroy();
+  const old=peer;peer=null;recoveryProbe?.cancel();old?.destroy();
   $("srv").textContent="Starting";ui();
   if((!window.Peer&&!window.GLTrystero)||!routeId()){$("srv").textContent="Offline";return ui()}
   const p=peer=GLNetwork.create(routeId(),peerOptions());
   const offline=(retry=true)=>{if(peer!==p||shuttingDown)return;if($("srv").textContent!=="Offline"&&!conn)add("Server offline. Retry or connect in a second tab.");$("srv").textContent="Offline";ui();if(retry)signalBackoff(p)};
   serverTimer=setTimeout(()=>{if(!p.open)offline()},8500);
   p.on("open",()=>{if(peer!==p)return;clearTimeout(serverTimer);signalRestored();$("srv").textContent="Online";if(!conn)add(mode==="permanent"?"Ready. Share your permanent QR or select a contact.":"Ready. Share your code.");ui()});
+  p.on("pair",(id,available)=>{if(peer===p&&available&&recovery&&!recovery.incoming&&!conn&&id===recoveryRoute(recovery))scheduleRecovery(true)});
   p.on("connection",raw=>{if(peer===p)incoming(raw);else raw.close()});
   p.on("disconnected",()=>offline());
   p.on("close",()=>offline());
@@ -187,7 +190,8 @@ function boot(){
   });
 }
 $("retry").onclick=()=>{if(!linked()||conn.local)boot();else if(peer)signalBackoff(peer)};
-window.addEventListener("online",()=>{if(!peer?.open){if(linked()&&!conn.local){if(peer)signalBackoff(peer)}else boot()}if(recovery&&!conn)scheduleRecovery(true)});
+window.addEventListener("offline",()=>{recoveryProbe?.cancel();peer?.setRecoveryPair?.(null);if(recovery&&!conn)scheduleRecovery()});
+window.addEventListener("online",()=>{if(!peer?.open){if(linked()&&!conn.local){if(peer)signalBackoff(peer)}else boot()}if(recovery&&!conn){prepareRecoveryPair();scheduleRecovery(true)}});
 // Same-browser sessions use a per-session channel, separate from network connections.
 function signal(c,kind){
   bus?.postMessage({to:c.name,from:short,id:c.id,kind});

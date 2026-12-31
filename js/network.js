@@ -4,7 +4,7 @@
 // request consent, file limits, and session recovery still live above this layer.
 (function(root){
 "use strict";
-const APP="vsx-d/ghostlink/rendezvous-v1";
+const APP="vsx-d/ghostlink/rendezvous-v2";
 const ROUTE=/^(?:vchat-[a-z]{3,7}\d{2,4}|gl2-[a-f0-9]{64}|glp-(?:[a-f0-9]{64}|check-[a-f0-9]{32}))$/;
 const SID=/^[a-f0-9]{32}$/;
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -33,7 +33,7 @@ class HybridPeer extends Events {
     super();this.id=id;this.options=options;this.links=new Set();this.open=false;this.disconnected=false;this.destroyed=false;
     this.api=deps.api||root.GLTrystero;this.Native=deps.Native||root.Peer;
     this.relayConfig=deps.relayConfig;this.primaryTimeout=deps.primaryTimeout;
-    this.native=null;this.host=null;this.primaryReady=false;this.nativeReady=false;this.nativeRetry=null;this.nativeAttempts=0;
+    this.native=null;this.host=null;this.rooms=new Map();this.primaryReady=false;this.nativeReady=false;this.nativeRetry=null;this.nativeAttempts=0;
     if(!ROUTE.test(id))throw Error("Invalid signaling route");
     this.startNative();this.startHost();
     this.poll=setInterval(()=>this.status(),1000);
@@ -42,6 +42,7 @@ class HybridPeer extends Events {
     if(this.destroyed)return;
     const sockets=safe(()=>Object.values(this.api.getRelaySockets()))||[];
     this.primaryReady=!!this.host?.ready&&sockets.some(socket=>socket.readyState===1);
+    for(const h of this.rooms.values())if(h.pair)this.updatePair(h);
     const was=this.open;this.open=this.primaryReady||this.nativeReady;this.disconnected=!this.open;
     if(this.open&&!was)this.emit("open",this.id);
     else if(!this.open&&was)this.emit("disconnected");
@@ -73,65 +74,137 @@ class HybridPeer extends Events {
       safe(()=>p.reconnect());if(!p.open)this.retryNative(p);
     },Math.min(1500*2**Math.min(this.nativeAttempts++,5),30000));
   }
-  room(route){
-    // Use an ephemeral Trystero identity; GHOSTLINK's stored key is the only
-    // persistent identity used to authorize permanent contacts.
-    const config={appId:APP,identity:"none",rtcConfig:this.options.config,
-      ...(this.relayConfig?{relayConfig:this.relayConfig}:{})};
-    const room=this.api.joinRoom(config,route);
-    const action=room.makeAction("gl-wire-v1");
-    action.onReceive(({byteLength})=>byteLength<=32768);
-    const send=(peerId,msg)=>action.send(msg,{target:peerId});
-    return {room,action,send,ready:false,leave(){discard(room.leave())}};
+  // DAAK's targeted logical-channel discovery, with only ONE private recovery
+  // pair permitted. Ordinary contacts are never joined or dialed automatically.
+  room(route,listener=false,pair=null){
+    const key=pair?"recovery:"+route:route;
+    let h=this.rooms.get(key);
+    if(h){clearTimeout(h.idle);h.idle=null;return h}
+    if(this.rooms.size>=25){
+      const idle=[...this.rooms.values()].find(x=>!x.listener&&!x.warm&&!x.links.size);
+      if(idle)this.leaveRoom(idle);
+    }
+    if(this.rooms.size>=25)throw Error("Discovery room limit");
+    const config={appId:APP,identity:"none",rtcConfig:this.options.config,maxUsers:pair?2:16,maxReceiveBytes:32768,
+      relayConfig:this.relayConfig||{redundancy:3},...(pair?{password:"ghostlink-recovery-password-v1:"+pair.key}:{})};
+    const room=this.api.joinRoom(config,pair?"recovery:"+pair.key:"inbox:"+route),action=room.makeAction("gl-wire-v1");
+    h={key,room,route,listener,pair,warm:!!pair,links:new Map(),candidates:new Set(),available:false,ready:false,idle:null};
+    this.rooms.set(key,h);
+    const direct=id=>{const p=room.getPeers()[id];return p?.direct&&p.connection?p.connection:null};
+    const send=(id,kind,sid,extra={},data=null)=>action.send(data,{target:id,metadata:{kind,sid,...extra}});
+    const tell=(id,kind,extra={})=>discard(send(id,kind,"",extra));
+    const release=(sid,l)=>{
+      if(h.links.get(sid)===l)h.links.delete(sid);
+      if(!h.listener&&!h.warm&&!h.links.size){clearTimeout(h.idle);h.idle=setTimeout(()=>{if(!h.links.size&&!h.warm)this.leaveRoom(h)},5000)}
+    };
+    const bind=(l,id,pc)=>{
+      if(l.closed||l.remote)return false;
+      l.remote=id;l.peerConnection=pc;l.committed=true;
+      l.drain=l.ordered(d=>send(id,"wire",l.sid,{},d));return true
+    };
+    const cleanup=(l,notify)=>{
+      clearTimeout(l.deadline);
+      const finish=()=>release(l.sid,l);
+      if(notify&&l.remote){
+        const deadline=setTimeout(finish,1500);
+        discard(l.drain().then(()=>send(l.remote,"close",l.sid)).finally(()=>{clearTimeout(deadline);finish()}));
+      }else finish();
+    };
+    const dial=(l,id,pc)=>{
+      if(!bind(l,id,pc))return;
+      l.onCommit?.();
+      send(id,"dial",l.sid,{route:this.id,label:l.label}).catch(()=>l.finish(false,"error"));
+    };
+    action.onReceive(ctx=>{
+      const m=ctx.metadata;
+      if(!m||!direct(ctx.peerId)||ctx.byteLength>32768)return false;
+      if(m.kind==="wire"){const l=h.links.get(m.sid);return !!l&&!l.closed&&l.remote===ctx.peerId}
+      return ctx.byteLength<=1024;
+    });
+    action.onMessage((data,{peerId,metadata:m})=>{
+      const pc=direct(peerId);
+      if(this.destroyed||this.rooms.get(key)!==h||!pc||!m||typeof m.kind!=="string")return;
+      if(m.kind==="probe"&&(listener||h.warm)){tell(peerId,"listener",{route:this.id});return}
+      if(m.kind==="listener"&&!listener&&m.route===route){
+        if(h.warm){h.candidates.add(peerId);this.updatePair(h)}
+        for(const l of h.links.values())if(l.outgoing&&!l.remote)dial(l,peerId,pc);
+        return
+      }
+      if(!SID.test(m.sid))return;
+      let l=h.links.get(m.sid);
+      if(m.kind==="dial"&&(listener||(h.warm&&m.route===route))&&!l&&ROUTE.test(m.route)&&m.route!==this.id&&typeof m.label==="string"&&m.label.length<=64&&h.links.size<24){
+        l=new Link(this,m.route,m.label,"trystero");l.sid=m.sid;l.outgoing=false;bind(l,peerId,pc);h.links.set(l.sid,l);
+        l.cleanup=notify=>cleanup(l,notify);l.deadline=setTimeout(()=>l.finish(true,"error"),18000);
+        this.emit("connection",l);
+        if(!l.closed)send(peerId,"ack",l.sid).catch(()=>l.finish(false,"error"));
+        return
+      }
+      if(!l||l.closed||l.remote!==peerId)return;
+      if(m.kind==="ack"&&l.outgoing&&!l.open){
+        // Keep READY ahead of subsequent application data on the same channel.
+        // Send READY before exposing the channel to application callbacks.
+        send(peerId,"ready",l.sid).then(()=>{clearTimeout(l.deadline);l.start(pc)}).catch(()=>l.finish(false,"error"));
+      }else if(m.kind==="ready"&&!l.outgoing){clearTimeout(l.deadline);l.start(pc)}
+      else if(m.kind==="wire")l.receive(data instanceof Uint8Array?data.slice().buffer:data);
+      else if(m.kind==="close")l.finish();
+    });
+    room.onPeerJoin(({peerId})=>{
+      if(!direct(peerId))return;
+      if(listener||h.warm)tell(peerId,"listener",{route:this.id});
+      if(!listener)tell(peerId,"probe");
+    },{replay:true});
+    room.onPeerLeave(({peerId})=>{
+      h.candidates.delete(peerId);this.updatePair(h);
+      for(const l of [...h.links.values()])if(l.remote===peerId)l.finish();
+    });
+    h.begin=l=>{
+      if(h.links.size>=24)throw Error("Logical channel limit");
+      h.links.set(l.sid,l);l.cleanupPrimary=notify=>cleanup(l,notify);
+      l.deadline=setTimeout(()=>l.finish(true,"error"),18000);
+      queueMicrotask(()=>{
+        if(l.closed||l.transport==="peerjs")return;
+        if(h.warm)for(const id of h.candidates){const pc=direct(id);if(pc){dial(l,id,pc);return}}
+        for(const id of Object.keys(room.getPeers()))if(direct(id))tell(id,"probe");
+      });
+    };
+    room.ready.then(()=>{h.ready=true;this.status()}).catch(()=>{if(this.rooms.get(key)===h&&!h.links.size)this.leaveRoom(h);this.status()});
+    room.onError(()=>this.status());
+    return h
+  }
+  updatePair(h){
+    if(!h.pair)return;
+    const peers=h.room.getPeers(),available=h.warm&&[...h.candidates].some(id=>peers[id]?.direct&&peers[id]?.connection);
+    if(h.available!==available){h.available=available;queueMicrotask(()=>{if(!this.destroyed&&h.available===available)this.emit("pair",h.route,available)})}
+  }
+  setRecoveryPair(pair){
+    for(const h of [...this.rooms.values()])if(h.pair){
+      h.warm=!!pair&&h.route===pair.id&&h.pair.key===pair.key;this.updatePair(h);
+      if(!h.warm&&!h.links.size)this.leaveRoom(h)
+    }
+    if(pair&&this.api)try{this.room(pair.id,false,pair)}catch{}
+  }
+  leaveRoom(h){
+    if(this.rooms.get(h.key)!==h)return;
+    clearTimeout(h.idle);this.rooms.delete(h.key);if(this.host===h)this.host=null;
+    discard(h.room.leave());
   }
   startHost(){
     if(!this.api)return;
-    let h;
-    try{h=this.host=this.room(this.id)}catch{return}
-    const offers=new Map(),links=new Map();
-    h.action.onMessage((msg,{peerId})=>{
-      if(this.destroyed||this.host!==h||!msg||!SID.test(msg.sid))return;
-      const pc=h.room.getPeers()[peerId]?.connection;
-      if(!pc)return;
-      if(msg.t==="probe"){
-        if(msg.to!==this.id||!ROUTE.test(msg.from)||msg.from===this.id||typeof msg.label!=="string"||msg.label.length>64)return;
-        if(offers.size>=32&&!offers.has(peerId))return;
-        offers.set(peerId,{sid:msg.sid,from:msg.from,label:msg.label});
-        discard(h.send(peerId,{t:"offer",sid:msg.sid,from:this.id}));return;
-      }
-      const offer=offers.get(peerId),link=links.get(peerId);
-      if(msg.t==="dial"&&offer?.sid===msg.sid&&!link){
-        offers.delete(peerId);
-        const l=new Link(this,offer.from,offer.label,"trystero");l.peerConnection=pc;l._sid=msg.sid;links.set(peerId,l);
-        const drain=l.ordered(d=>h.send(peerId,{t:"data",sid:msg.sid,d}));
-        l.cleanup=notify=>{links.delete(peerId);if(notify){discard(drain().then(()=>h.send(peerId,{t:"close",sid:msg.sid})));setTimeout(()=>{if(!links.has(peerId)&&h.room.getPeers()[peerId]?.connection===pc)safe(()=>pc.close())},2000)}};
-        this.emit("connection",l);
-        if(!l.closed)h.send(peerId,{t:"ready",sid:msg.sid}).then(()=>l.start(pc)).catch(()=>l.finish(false,"error"));
-        return;
-      }
-      if(!link||link.closed||link._sid!==msg.sid)return;
-      if(msg.t==="data")link.receive(msg.d);
-      if(msg.t==="close")link.finish();
-    });
-    // Bind each logical session to the offered nonce before delivering anything.
-    // (The host's link is created synchronously before the ready packet.)
-    h.room.onPeerLeave(({peerId})=>{offers.delete(peerId);links.get(peerId)?.finish()});
-    h.room.ready.then(()=>{if(this.host===h&&!this.destroyed){h.ready=true;this.status()}}).catch(()=>{if(this.host===h){h.leave();this.host=null;this.status()}});
-    h.room.onError(()=>this.status());
+    try{this.host=this.room(this.id,true);this.status()}catch{}
   }
   connect(to,opts={}){
     if(this.destroyed||!ROUTE.test(to)||to===this.id)throw Error("Invalid remote route");
-    const label=opts.label||"",l=new Link(this,to,label,"pending"),sid=token();
-    let room=null,remote=null,fallbackTimer=null,nativeRaw=null,committed=false,fallbackRequested=false,drain=()=>Promise.resolve();
-    const cleanupRoom=()=>{if(room){const old=room;room=null;old.leave()}};
+    const {transport,...nativeOpts}=opts,label=opts.label||"",l=new Link(this,to,label,"pending");
+    l.sid=token();l.outgoing=true;
+    let primary=null,nativeRaw=null,fallbackRequested=false,fallbackTimer=null;
     const fallback=()=>{
-      if(l.closed||committed||nativeRaw)return;
+      if(l.closed||l.committed||nativeRaw)return;
       fallbackRequested=true;
       if(!this.nativeReady||!this.native?.open)return;
-      cleanupRoom();l.transport="peerjs";
-      committed=true;l.tryNative=null;
+      clearTimeout(fallbackTimer);if(primary){l.cleanupPrimary?.(false);primary=null;clearTimeout(l.deadline)}
+      l.transport="peerjs";l.committed=true;l.tryNative=null;
       try{
-        nativeRaw=this.native.connect(to,opts);if(!nativeRaw)throw Error("Missing connection");
+        nativeRaw=this.native.connect(to,nativeOpts);if(!nativeRaw)throw Error("Missing connection");
         l.peerConnection=nativeRaw.peerConnection;l.write=d=>nativeRaw.send(d);
         nativeRaw.on("data",d=>{if(!l.closed)l.receive(d)});
         nativeRaw.on("open",()=>l.start(nativeRaw.peerConnection));
@@ -141,39 +214,26 @@ class HybridPeer extends Events {
       }catch{l.finish(false,"error")}
     };
     l.tryNative=()=>{if(fallbackRequested)fallback()};
+    l.onCommit=()=>{clearTimeout(fallbackTimer);l.transport="trystero"};
     l.cleanup=notify=>{
       clearTimeout(fallbackTimer);l.tryNative=null;
-      if(nativeRaw){safe(()=>nativeRaw.close());return}
-      if(room&&remote&&notify){const r=room;room=null;discard(drain().then(()=>r.send(remote,{t:"close",sid})).finally(()=>r.leave()));setTimeout(()=>r.leave(),750)}
-      else cleanupRoom();
+      if(nativeRaw)safe(()=>nativeRaw.close());
+      else if(primary)l.cleanupPrimary?.(notify);
     };
-    if(!this.api){queueMicrotask(fallback);return l}
-    // Presence checks and recovery have shorter existing application deadlines.
-    const delay=this.primaryTimeout??(label==="ghostlink-presence-v1"?4000:label==="ghostlink-resume-v1"?5000:8000);
-    fallbackTimer=setTimeout(fallback,delay);
+    if(!this.api||transport==="peerjs"){queueMicrotask(fallback);return l}
+    // Fall back only before selecting a remote listener, never race a request.
+    const delay=this.primaryTimeout??(label==="ghostlink-presence-v1"?4000:label.startsWith("ghostlink-resume")?5000:8000);
+    if(transport!=="trystero")fallbackTimer=setTimeout(fallback,delay);
     try{
-      const r=room=this.room(to);
-      const probe=peerId=>{if(room===r&&!committed&&!l.closed)discard(r.send(peerId,{t:"probe",sid,from:this.id,to,label}))};
-      r.action.onMessage((msg,{peerId})=>{
-        if(room!==r||l.closed||msg?.sid!==sid)return;
-        const pc=r.room.getPeers()[peerId]?.connection;
-        if(!pc)return;
-        if(msg.t==="offer"&&!committed&&msg.from===to){
-          // Once the remote host is selected, never race a second consent request.
-          committed=true;remote=peerId;clearTimeout(fallbackTimer);l.transport="trystero";l.peerConnection=pc;
-          drain=l.ordered(d=>r.send(remote,{t:"data",sid,d}));
-          r.send(remote,{t:"dial",sid}).catch(()=>l.finish(false,"error"));return;
-        }
-        if(peerId!==remote)return;
-        if(msg.t==="ready")l.start(pc);
-        else if(msg.t==="data")l.receive(msg.d);
-        else if(msg.t==="close")l.finish();
-      });
-      r.room.onPeerJoin(({peerId})=>probe(peerId),{replay:true});
-      r.room.onPeerLeave(({peerId})=>{if(peerId===remote)l.finish()});
-      r.room.ready.catch(()=>fallback());
-    }catch{fallback()}
-    return l;
+      const pair=this.rooms.get("recovery:"+to);
+      // Presence and chat share the same Trystero inbox, as in DAAK.
+      // PeerJS fallback retains the separate glp-* route for older clients.
+      const route=label==="ghostlink-presence-v1"?to.replace(/^glp-/,"gl2-"):to;
+      primary=pair?.warm&&pair.available?pair:this.room(route);
+      primary.begin(l);
+      primary.room.ready.catch(()=>transport==="trystero"?l.finish(false,"error"):fallback());
+    }catch{if(transport==="trystero")queueMicrotask(()=>l.finish(false,"error"));else fallback()}
+    return l
   }
   reconnect(){
     if(this.destroyed)return;
@@ -182,7 +242,7 @@ class HybridPeer extends Events {
   destroy(){
     if(this.destroyed)return;this.destroyed=true;clearInterval(this.poll);clearTimeout(this.nativeRetry);
     for(const l of [...this.links])l.close();
-    this.host?.leave();this.host=null;safe(()=>this.native?.destroy());
+    for(const h of [...this.rooms.values()])this.leaveRoom(h);this.host=null;safe(()=>this.native?.destroy());
     this.open=false;this.disconnected=true;this.emit("close");
   }
 }
